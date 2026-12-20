@@ -22,6 +22,7 @@ export const providers = {
   claude: 'Claude · Subscription',
   anthropic: 'Anthropic API',
   openai: 'OpenAI API',
+  kilo: 'Kilo Gateway',
   local: 'Local model',
   compatible: 'Compatible API',
 }

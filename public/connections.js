@@ -9,9 +9,10 @@ const services = {
   firecrawl: 'Firecrawl',
   anthropic: 'Anthropic',
   openai: 'OpenAI',
+  kilo: 'Kilo Gateway',
   compatible: 'Compatible API',
 }
-const themes = { system: 'Match system', light: 'Light', dark: 'Dark' }
+const themes = { system: 'Match system', light: 'Light', dark: 'Dark', oled: 'OLED black' }
 const permissionNames = {
   accessibility: 'Accessibility',
   monitor: 'Input monitoring',
@@ -154,6 +155,11 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     $('#scroll').scrollTop = 0
   }
   panel('planner', false)
+  $('#theme').onchange = (e) => {
+    const theme = e.target.value
+    localStorage.setItem('hover-theme', theme)
+    document.documentElement.dataset.theme = theme
+  }
   $('.config-tabs').onkeydown = (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
     e.preventDefault()
@@ -247,6 +253,9 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     dirty = false
     $('#discard-settings').hidden = true
     $('#save-hint').textContent = 'Changes apply when you save.'
+    const theme = localStorage.getItem('hover-theme') || 'light'
+    document.documentElement.dataset.theme = theme
+    $('#theme').value = theme
     change()
   }
   function values() {

@@ -70,6 +70,16 @@ impl<'a> Target<'a> {
                     p.compatible_json,
                 )
             }
+            Vessel::Kilo => {
+                let base = api_base(&p.kilo_url, false, p.kilo_protocol)?;
+                (
+                    base,
+                    &p.kilo_model,
+                    p.kilo_protocol,
+                    Some(k.need("kilo")?),
+                    p.kilo_json,
+                )
+            }
             _ => bail!("This provider uses a native connection"),
         };
         Ok(Self {

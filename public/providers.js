@@ -14,6 +14,7 @@ const descriptions = {
   claude: 'Uses your selected account through Claude Code.',
   openai: 'Uses the Responses API with storage disabled.',
   anthropic: 'Uses the Messages API with your Anthropic key.',
+  kilo: 'Kilo Gateway — OpenAI-compatible endpoint; its key is tied to the saved API base.',
   local: 'Use Ollama, LM Studio or another model server on this computer.',
   compatible: 'This HTTPS endpoint receives your requests. Its key is tied to the saved API base.',
 }
@@ -34,7 +35,7 @@ function endpoint(name) {
   return `<div id="${name === 'local' ? 'local' : 'remote'}-setup" class="server-setup" data-config="${name}" hidden>
     <div class="field-grid"><label>${local ? 'Loopback API address' : 'HTTPS API address'}<input id="${name}_url" spellcheck="false" autocomplete="off" maxlength="1024"></label>
     <label>Protocol${select(name + '_protocol', protocols, 'API protocol')}</label></div>
-    <div class="field-grid">${model(name, 'Enter a model ID')}<div class="server-actions">${local ? `<button type="button" class="quiet" data-preset="ollama">Ollama</button><button type="button" class="quiet" data-preset="studio">LM Studio</button>` : `<button type="button" class="quiet" data-preset="router">OpenRouter</button><button type="button" class="quiet" data-panel="keys" data-jump>API keys</button>`}</div></div>
+    <div class="field-grid">${model(name, 'Enter a model ID')}<div class="server-actions">${local ? `<button type="button" class="quiet" data-preset="ollama">Ollama</button><button type="button" class="quiet" data-preset="studio">LM Studio</button>` : name === 'compatible' ? `<button type="button" class="quiet" data-preset="router">OpenRouter</button><button type="button" class="quiet" data-panel="keys" data-jump>API keys</button>` : `<button type="button" class="quiet" data-panel="keys" data-jump>API keys</button>`}</div></div>
     ${sw(name + '_json', 'Request JSON mode', 'Turn off for servers that only accept plain prompts. Actions still require valid JSON.')}
   </div>`
 }
@@ -78,7 +79,7 @@ export const providerForm = () => `<div class="group planner-settings">
   <div class="planner-info"><p class="hint" id="planner-hint"></p><button class="quiet" type="button" data-panel="keys" data-jump id="planner-key">API keys ${icon('arrow-right')}</button></div>
   <div class="test-report" id="probe-result" role="status" hidden></div>
   <div class="planner-model">
-  ${endpoint('local') + endpoint('compatible')}
+  ${endpoint('local') + endpoint('compatible') + endpoint('kilo')}
   <div class="model-config" data-config="codex" hidden>
     <label>Codex model and speed${select('codex_preset', codexPresets, 'Codex model and speed')}</label>
     ${model('codex', 'CLI default')}
@@ -161,7 +162,7 @@ export function providerPanel({ current, send, notify, values, changed, probe, p
     const family = { openai: 'codex', anthropic: 'claude', carbon: 'gemini' }[chosen] || chosen
     $('#plan-symbol').innerHTML = accounts.includes(family)
       ? emblem(family)
-      : icon({ gemini: 'compass', local: 'monitor', compatible: 'plugs-connected' }[family] || 'stack-simple')
+      : icon({ gemini: 'compass', local: 'monitor', compatible: 'plugs-connected', kilo: 'plugs-connected' }[family] || 'stack-simple')
     $('.planner-settings').dataset.family = family
     for (const node of all('[data-config]')) node.hidden = node.dataset.config !== chosen
     const locked = $('#local_only').checked
@@ -177,16 +178,16 @@ export function providerPanel({ current, send, notify, values, changed, probe, p
       ? 'CLI account'
       : chosen === 'local'
         ? 'Loopback'
-        : chosen === 'compatible'
+        : chosen === 'compatible' || chosen === 'kilo'
           ? 'Custom endpoint'
           : 'API billing'
-    $('#planner-key').hidden = !['gemini', 'carbon', 'openai', 'anthropic'].includes(chosen)
+    $('#planner-key').hidden = !['gemini', 'carbon', 'openai', 'anthropic', 'kilo'].includes(chosen)
     const fast = chosen === 'codex' && $('#codex_preset').value !== 'standard'
     $('#codex_model').closest('label').hidden = fast
     $('#speed-hint').hidden = !fast
     $('[data-action="models"]').hidden =
-      fast || !['local', 'compatible', 'openai', 'anthropic', 'codex'].includes(chosen)
-    for (const name of ['local', 'compatible'])
+      fast || !['local', 'compatible', 'openai', 'anthropic', 'codex', 'kilo'].includes(chosen)
+    for (const name of ['local', 'compatible', 'kilo'])
       $('#' + name + '_json').closest('label').hidden = $('#' + name + '_protocol').value === 'messages'
     if (invalidate) {
       request++

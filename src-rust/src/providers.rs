@@ -434,7 +434,7 @@ async fn executor_reply(
                 .filter_map(|s| s["text"].as_str())
                 .collect()
         }
-        Vessel::Local | Vessel::Compatible | Vessel::Openai | Vessel::Anthropic => {
+        Vessel::Local | Vessel::Compatible | Vessel::Openai | Vessel::Anthropic | Vessel::Kilo => {
             crate::endpoint::Target::new(p, k)?
                 .generate(http, text, image, structured)
                 .await?

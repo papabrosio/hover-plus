@@ -269,7 +269,7 @@ impl Connections {
                                 list
                             }
                         }
-                        Vessel::Local | Vessel::Compatible | Vessel::Openai | Vessel::Anthropic => {
+                        Vessel::Local | Vessel::Compatible | Vessel::Openai | Vessel::Anthropic | Vessel::Kilo => {
                             Target::new(&p, &k)?.models(&rt.http, &k).await?
                         }
                         _ => bail!("This provider uses its own model list"),

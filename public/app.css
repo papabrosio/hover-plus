@@ -84,6 +84,80 @@
   color: var(--ink);
   background: transparent;
 }
+/* Dark mode — follows the system preference. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --night: #0a0c12;
+    --panel: #11131b;
+    --panel-hi: #161924;
+    --raised: #1c212e;
+    --accent: #4a90d9;
+    --accent-low: #3a7bc8;
+    --ink: #e8edf5;
+    --muted: #94a0b1;
+    --dim: #6b7586;
+    --line: #284c7830;
+    --line-hi: #3a5a8c55;
+    --red: #cf6b5c;
+    --ice: #4a8fd1;
+    --success: #4db886;
+  }
+}
+/* Manual theme overrides — applied via data-theme="light|dark|oled". Come after
+   the system media query so an explicit choice always wins. */
+[data-theme="light"] {
+  color-scheme: light;
+  --night: #f7f9fc;
+  --panel: #ffffff;
+  --panel-hi: #f3f7fc;
+  --raised: #e8eef7;
+  --accent: #235b9e;
+  --accent-low: #2e639e;
+  --ink: #18253b;
+  --muted: #4f5d73;
+  --dim: #5d697c;
+  --line: #284c7815;
+  --line-hi: #284c7825;
+  --red: #ab382a;
+  --ice: #32669a;
+  --success: #17634d;
+}
+[data-theme="dark"] {
+  color-scheme: dark;
+  --night: #0a0c12;
+  --panel: #11131b;
+  --panel-hi: #161924;
+  --raised: #1c212e;
+  --accent: #4a90d9;
+  --accent-low: #3a7bc8;
+  --ink: #e8edf5;
+  --muted: #94a0b1;
+  --dim: #6b7586;
+  --line: #284c7830;
+  --line-hi: #3a5a8c55;
+  --red: #cf6b5c;
+  --ice: #4a8fd1;
+  --success: #4db886;
+}
+/* OLED black theme — pure black, applied via data-theme="oled". */
+[data-theme="oled"] {
+  color-scheme: dark;
+  --night: #000000;
+  --panel: #000000;
+  --panel-hi: #040404;
+  --raised: #0a0a0a;
+  --accent: #3aa3ff;
+  --accent-low: #2a8ae6;
+  --ink: #ffffff;
+  --muted: #8a8a8a;
+  --dim: #5a5a5a;
+  --line: #1a1a1a;
+  --line-hi: #2a2a2a;
+  --red: #ff5f5f;
+  --ice: #4da6ff;
+  --success: #5fff8a;
+}
 * {
   box-sizing: border-box;
 }

@@ -1430,6 +1430,9 @@ impl Runtime {
             Vessel::Anthropic if !k.present("anthropic") => {
                 "Add an Anthropic API key, or choose another model in Connections"
             }
+            Vessel::Kilo if !k.present("kilo") => {
+                "Add a Kilo API key, or choose another model in Connections"
+            }
             Vessel::Codex if providers::executable("codex").is_none() => {
                 "Install the Codex command line tool, or choose another model in Connections"
             }

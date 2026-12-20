@@ -97,6 +97,7 @@ pub enum Vessel {
     Codex,
     Claude,
     Anthropic,
+    Kilo,
     #[default]
     Gemini,
     Carbon,
@@ -284,6 +285,10 @@ pub struct Prefs {
     pub local_model: String,
     pub compatible_url: String,
     pub compatible_model: String,
+    pub kilo_json: bool,
+    pub kilo_model: String,
+    pub kilo_protocol: Protocol,
+    pub kilo_url: String,
     pub agent_id: String,
     pub fish_voice: String,
     pub gemini_voice: String,
@@ -320,6 +325,10 @@ impl Default for Prefs {
             claude_model: String::new(),
             openai_model: "gpt-4.1-mini".into(),
             anthropic_model: "claude-sonnet-4-6".into(),
+            kilo_json: true,
+            kilo_model: String::new(),
+            kilo_protocol: Protocol::Chat,
+            kilo_url: String::new(),
             local_protocol: Protocol::Chat,
             compatible_protocol: Protocol::Chat,
             local_json: true,
@@ -360,6 +369,7 @@ impl Prefs {
             }
             Vessel::Openai => ("OpenAI API", &self.openai_model),
             Vessel::Anthropic => ("Anthropic API", &self.anthropic_model),
+            Vessel::Kilo => ("Kilo Gateway", &self.kilo_model),
             Vessel::Local => ("Local", &self.local_model),
             Vessel::Compatible => ("Compatible API", &self.compatible_model),
         };
@@ -414,6 +424,13 @@ impl Prefs {
         }
         api_base(&self.local_url, true, self.local_protocol)?;
         api_base(&self.compatible_url, false, self.compatible_protocol)?;
+        if self.vessel == Vessel::Kilo {
+            ensure!(
+                valid_model(&self.kilo_model),
+                "Enter a valid model ID"
+            );
+            api_base(&self.kilo_url, false, self.kilo_protocol)?;
+        }
         ensure!(
             valid_profile(&self.claude_profile) && valid_profile(&self.codex_profile),
             "Profile names need lowercase letters, numbers, underscores or hyphens"
@@ -466,12 +483,13 @@ impl Prefs {
         Ok(())
     }
 }
-pub const SERVICES: [&str; 6] = [
+pub const SERVICES: [&str; 7] = [
     "google",
     "fish",
     "firecrawl",
     "anthropic",
     "openai",
+    "kilo",
     "compatible",
 ];
 #[cfg(any(windows, target_os = "macos"))]
@@ -710,6 +728,7 @@ impl Keys {
             ("fish", &["FISH_API_KEY", "FISH_AUDIO_API_KEY"]),
             ("anthropic", &["ANTHROPIC_API_KEY"]),
             ("openai", &["OPENAI_API_KEY"]),
+            ("kilo", &["KILO_API_KEY"]),
             ("compatible", &["COMPATIBLE_API_KEY"]),
             ("openrouter", &["OPENROUTER_API_KEY"]),
             ("firecrawl", &["FIRECRAWL_API_KEY"]),
@@ -853,6 +872,8 @@ pub fn load_prefs(dir: &Path, keys: &Keys) -> Prefs {
                     p.vessel = Vessel::Openai;
                 } else if keys.present("anthropic") {
                     p.vessel = Vessel::Anthropic;
+                } else if keys.present("kilo") {
+                    p.vessel = Vessel::Kilo;
                 } else if keys.present("openrouter") {
                     p.vessel = Vessel::Compatible;
                     p.compatible_url = ROUTER_BASE.into();
@@ -1091,6 +1112,7 @@ mod tests {
             ("google", Vessel::Gemini),
             ("openai", Vessel::Openai),
             ("anthropic", Vessel::Anthropic),
+            ("kilo", Vessel::Kilo),
             ("openrouter", Vessel::Compatible),
             ("claude", Vessel::Claude),
         ] {
