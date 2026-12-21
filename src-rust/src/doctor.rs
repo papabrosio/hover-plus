@@ -84,6 +84,10 @@ pub async fn report() -> Value {
     if cfg!(target_os = "linux") {
         report["display_session"] = json!(platform::linux_session());
     }
+    #[cfg(target_os = "linux")]
+    {
+        report["linux"] = platform::linux_report();
+    }
     report
 }
 
@@ -104,7 +108,7 @@ pub fn run(args: &[String]) -> i32 {
         return 0;
     }
     let yes = |v: &Value| if v == true { "yes" } else { "no" };
-    line("Hover", report["version"].as_str().unwrap_or_default());
+    line("Hover+", report["version"].as_str().unwrap_or_default());
     line(
         "System",
         format!(
@@ -135,17 +139,54 @@ pub fn run(args: &[String]) -> i32 {
     if report["supports"]["desktop_control"] == true {
         let input_monitoring = report["permissions"]["monitor_allowed"] == true
             || report["permissions"]["monitor"] == true;
-        for (label, ok) in [
-            (
-                "Accessibility",
-                report["permissions"]["accessibility"] == true,
-            ),
-            ("Input monitoring", input_monitoring),
-            ("Screen recording", report["permissions"]["capture"] == true),
-            ("Microphone", report["permissions"]["microphone"] == true),
-        ] {
+        // On Linux these probes mean AT-SPI / RemoteDesktop portal /
+        // Screenshot portal; "input monitoring" would overclaim, because
+        // Wayland takeover detection does not exist.
+        let labels: [(&str, bool); 4] = if cfg!(target_os = "linux") {
+            [
+                (
+                    "Accessibility (AT-SPI)",
+                    report["permissions"]["accessibility"] == true,
+                ),
+                ("Remote-desktop portal", input_monitoring),
+                (
+                    "Screenshot portal",
+                    report["permissions"]["capture"] == true,
+                ),
+                ("Microphone", report["permissions"]["microphone"] == true),
+            ]
+        } else {
+            [
+                (
+                    "Accessibility",
+                    report["permissions"]["accessibility"] == true,
+                ),
+                ("Input monitoring", input_monitoring),
+                ("Screen recording", report["permissions"]["capture"] == true),
+                ("Microphone", report["permissions"]["microphone"] == true),
+            ]
+        };
+        for (label, ok) in labels {
             line(label, if ok { "yes" } else { "no" });
         }
+        println!();
+    }
+    if let Some(linux) = report.get("linux") {
+        line(
+            "Input session",
+            linux["input_session"].as_str().unwrap_or_default(),
+        );
+        line(
+            "Takeover pause",
+            "no (Wayland: stop via button, KDE sharing indicator, or stop shortcut)",
+        );
+        if let Some(shortcut) = linux["stop_shortcut"].as_str() {
+            line("Stop shortcut", shortcut);
+        }
+        line(
+            "Global shortcut",
+            "bind `reflexdesk --toggle` in KDE System Settings → Shortcuts",
+        );
         println!();
     }
     line(

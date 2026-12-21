@@ -750,7 +750,7 @@ fn window_theme(app: &AppHandle, appearance: &Value) {
     };
     let forced = match appearance["theme"].as_str() {
         Some("light") => Some(false),
-        Some("dark") => Some(true),
+        Some("dark" | "oled") => Some(true),
         _ => None,
     };
     let _ = win.set_theme(forced.map(|dark| {
@@ -761,7 +761,13 @@ fn window_theme(app: &AppHandle, appearance: &Value) {
         }
     }));
     let dark = forced.unwrap_or_else(|| win.theme().is_ok_and(|t| t == tauri::Theme::Dark));
-    let paint = if dark { [15, 22, 34] } else { [249, 251, 254] };
+    let paint = if appearance["theme"].as_str() == Some("oled") {
+        [0, 0, 0]
+    } else if dark {
+        [15, 22, 34]
+    } else {
+        [249, 251, 254]
+    };
     let _ = win.set_background_color(Some(tauri::webview::Color(
         paint[0], paint[1], paint[2], 255,
     )));

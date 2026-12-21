@@ -1,17 +1,19 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/img/hover-dark.svg">
-    <img src="docs/img/hover-light.svg" width="268" alt="Hover">
+    <img src="docs/img/hover-light.svg" width="268" alt="Hover+">
   </picture>
 </p>
 
+<h1 align="center">Hover+</h1>
+
 <p align="center"><strong>Control your desktop by voice or text.</strong><br>
-Hover finds the button, checks the action and shows you what changed.</p>
+Hover+ finds the button, checks the action and shows you what changed.</p>
 
 <p align="center">
   <a href="#status-at-a-glance"><img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-147966"></a>
   <a href="#status-at-a-glance"><img alt="Windows experimental" src="https://img.shields.io/badge/Windows-experimental-a56217"></a>
-  <a href="docs/LINUX.md"><img alt="Linux preview" src="https://img.shields.io/badge/Linux-preview-596b85"></a>
+  <a href="docs/LINUX.md"><img alt="Linux Hover+ preview" src="https://img.shields.io/badge/Linux-Hover%2B_preview-596b85"></a>
 </p>
 
 <p align="center">
@@ -33,9 +35,47 @@ Hover finds the button, checks the action and shows you what changed.</p>
 
 Hover is an [open-source](LICENSE) assistant that floats above your apps. Use it to open tabs, click controls, type, research a topic or make an image. You can use an existing subscription, connect an API or run a model on your computer.
 
+## Hover+ on Linux
+
+Hover+ is a fork of [Hover](https://github.com/promptadvisers/hover) by Prompt Advisers (MIT licensed). Upstream Hover is built and filmed on a Mac, and on Linux it is a preview with no desktop control and no saved keys. Hover+ adds the Linux pieces, targeting **Kubuntu 26.04, KDE Plasma on Wayland, x86_64** first:
+
+- **Desktop control through the KDE Wayland portal plus AT-SPI.** Implemented and exercised against a fake portal/AT-SPI bus in tests; it still owes a live test on a real Kubuntu machine before any stable claim. Wayland cannot reliably report physical takeover or a global double Escape, so Safety mode approval cards and the on-screen Stop control matter more on Linux. [Limits in the Linux guide](docs/LINUX.md#takeover-detection-limits-on-wayland).
+- **Kilo built in, free-first.** The default model choices are Kilo free models. A paid model is only used if you pick one yourself.
+- **Wallet-optional keys.** KDE Wallet is used when available and unlocked, never required. Without it, keys are held for the session only, and `~/.env` still works.
+- **Free connections, clearly labelled.** Kilo, an NVIDIA-direct preset, OpenRouter free models, a free Google AI Studio key for Gemini voice/Decision 2, and local Ollama/LM Studio, each with its free-tier limits and privacy notes in Connections. Fish Audio is marked paid.
+- **OLED black theme, status dashboard, first-run checklist.** True-black (`#000`) theme beside system/light/dark, a plain-language dashboard (desktop control, capture, stop route, key storage, provider, voice), and setup steps that test the exact first-run path.
+- **A `.deb` as the supported package.** No FUSE, no AppImage. The binary keeps its upstream name, `reflexdesk`.
+- **Text only is the recommended default on Linux.** Gemini voice options stay available with a Google AI Studio key, but voice through WebKitGTK is not verified on Linux. Fish Audio is a paid service and is not part of the free setup. When audio features are missing, Connections shows **Audio unavailable** instead of hanging, and text keeps working.
+
+![Hover+ social preview](docs/img/hover-plus-social-preview.svg)
+
+NVIDIA's hosted models also connect through the compatible endpoint settings, as they do in stock Hover. [Install, first-run portal consent, Kilo and NVIDIA setup](docs/LINUX.md).
+
+### Install Hover+ on Kubuntu (pre-release .deb)
+
+Linux desktop control in Hover+ is new and awaiting wider live testing on
+real Kubuntu/KDE Wayland machines, so the release is marked as a
+pre-release. Download `hover-plus_0.8.10+hoverplus1_amd64.deb` and
+`SHA256SUMS` from the
+[latest Hover+ release](https://github.com/papabrosio/hover-plus/releases),
+then verify and install:
+
+```sh
+cd ~/Downloads
+sha256sum -c SHA256SUMS
+sudo apt install ./hover-plus_0.8.10+hoverplus1_amd64.deb
+```
+
+Launch **Hover+** from the KDE application menu. Start with a text
+message; KDE asks for portal consent before desktop control can see the
+screen or send input. Details and honest limits:
+[Linux guide](docs/LINUX.md) ·
+[release notes](docs/RELEASE-NOTES-v0.8.10+hoverplus1.md).
+
+
 ## Quick start
 
-**Start on macOS 14 or later** for desktop control. Windows is experimental. Linux has no desktop control yet. [Compare platforms](#status-at-a-glance).
+**Start on macOS 14 or later** for desktop control. Windows is experimental. On Linux, Hover+ is adding KDE Wayland desktop control, with a live Kubuntu test still owed, so start with text. [Compare platforms](#status-at-a-glance).
 
 ### 1. Build from source
 
@@ -44,8 +84,8 @@ Install **Node.js 24+** and **Rust 1.95+** with rustup. On macOS, install Xcode 
 Run this in Terminal or PowerShell. Allow 5 to 10 minutes and about 4 GB of disk space for the first build.
 
 ```sh
-git clone https://github.com/promptadvisers/hover.git
-cd hover
+git clone https://github.com/papabrosio/hover-plus.git
+cd hover-plus
 npm ci --ignore-scripts --no-audit --no-fund
 npm run dev
 ```
@@ -201,7 +241,8 @@ Connect your main model and voice service separately. You can type with voice tu
 | Claude Code | Your Claude sign-in, or `CLAUDE_CODE_OAUTH_TOKEN` | Tools are switched off for every call |
 | OpenAI, Anthropic | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | |
 | Google Gemini | `GOOGLE_API_KEY` | Also enables Decision 2, Gemini voice, Studio images and embeddings |
-| OpenRouter or any compatible endpoint | `OPENROUTER_API_KEY`, or `COMPATIBLE_BASE_URL` with `COMPATIBLE_API_KEY` | Checked against four OpenRouter models `V13` |
+| Kilo (Hover+) | A Kilo token in Connections, or the compatible endpoint pair below | Free-first: default choices are `:free` models. See the [Linux guide](docs/LINUX.md#kilo-free-first) |
+| OpenRouter or any compatible endpoint | `OPENROUTER_API_KEY`, or `COMPATIBLE_BASE_URL` with `COMPATIBLE_API_KEY` | Checked against four OpenRouter models `V13`. NVIDIA direct connects this way too |
 | Local (Ollama, LM Studio) | A loopback address such as `http://127.0.0.1:11434` | Checked with `qwen3:0.6b` `V14`. Small models plan poorly: expect to help them |
 
 Subscription modes run each vendor's own command line tool on your machine under your own sign-in. Hover never reads those tools' credential files. Automated use is subject to each vendor's terms. If in doubt, use an API key or a local model.
@@ -213,11 +254,13 @@ Subscription modes run each vendor's own command line tool on your machine under
 
 | Voice service | Two-way? | Needs |
 | --- | --- | --- |
-| Fish Audio Live 3 | Full duplex: it listens while it speaks | `FISH_API_KEY` and a private Fish Agent, created from Connections |
-| Gemini Live Duplex 1 | Full duplex | `GOOGLE_API_KEY` |
-| Fish Audio Realtime | Streaming, the service handles interruptions | `FISH_API_KEY` only |
-| Gemini Live 1, Gemini 4 Live | Half duplex in Hover: the microphone pauses while a reply plays. Press Space to interrupt | `GOOGLE_API_KEY` |
-| Text only | No voice | Nothing |
+| Text only | No voice | Nothing. The recommended default on Linux |
+| Gemini Live Duplex 1 | Full duplex | `GOOGLE_API_KEY`. Free-tier quota and Google's terms apply |
+| Gemini Live 1, Gemini 4 Live | Half duplex in Hover: the microphone pauses while a reply plays. Press Space to interrupt | `GOOGLE_API_KEY`. Free-tier quota and Google's terms apply |
+| Fish Audio Live 3 | Full duplex: it listens while it speaks | Paid: `FISH_API_KEY`, a Fish account balance and a private Fish Agent, created from Connections |
+| Fish Audio Realtime | Streaming, the service handles interruptions | Paid: `FISH_API_KEY` and a Fish account balance |
+
+On Linux, voice runs through WebKitGTK and is not verified. If the audio features Hover needs are missing, Connections shows **Audio unavailable** for that service. That is a clear state, not a hang: switch to Text only and keep working.
 
 How quickly a Fish Live 3 agent lets you interrupt depends on that agent's own settings in your Fish account (interruption sensitivity, backchannel, speaking speed). A new agent uses Fish's defaults. Use headphones for the best turn-taking: on speakers the service can hear itself.
 
@@ -238,11 +281,11 @@ Hover was built and filmed on a Mac. The [verification log](docs/VERIFICATION.md
 | Builds, tests pass | Yes `V1` `V3` | Yes in CI `V4` | Yes `V6` |
 | App starts, interface ready | Yes `V7` | Yes in CI `V5` | Yes under a virtual display `V6` |
 | Chat, memory, research, Studio, MCP bridge | Yes | Expected, not exercised by a person | Expected, not exercised by a person |
-| Read windows, click, type | Yes `V8` `V18` | [Contributor-reported fixture click](https://github.com/promptadvisers/hover/pull/7). Typing unverified | Not available |
-| Pause when you move the mouse, stop on double Escape | Yes | Synthetic Escape reported in the fixture. Physical takeover unverified | Not available |
+| Read windows, click, type | Yes `V8` `V18` | [Contributor-reported fixture click](https://github.com/promptadvisers/hover/pull/7). Typing unverified | Hover+ adapter implemented (KDE Wayland portal plus AT-SPI), fake-bus tested. Live Kubuntu test still owed |
+| Pause when you move the mouse, stop on double Escape | Yes | Synthetic Escape reported in the fixture. Physical takeover unverified | Limited on Wayland: no portable global input signal. Use approval cards and on-screen Stop |
 | Tab batches, displays, window and system commands | Yes | Not available yet | Not available |
-| Voice | Works on the author's Mac. Not re-verified at a microphone for this release | Not verified | Not verified |
-| Saved keys | Keychain | Credential Manager | Environment or `~/.env` only |
+| Voice | Works on the author's Mac. Not re-verified at a microphone for this release | Not verified | Not verified. Text only recommended; **Audio unavailable** is shown when WebKitGTK audio is missing |
+| Saved keys | Keychain | Credential Manager | Hover+: wallet-optional session keys, or environment and `~/.env`. KDE Wallet never required |
 
 If you are on Windows, expect rough edges and please [report what you find](https://github.com/promptadvisers/hover/issues). If you are on Linux, read [docs/LINUX.md](docs/LINUX.md) first.
 
@@ -250,7 +293,7 @@ If you are on Windows, expect rough edges and please [report what you find](http
 
 If you came from Mark Kashef's video, start with [START-HERE.md](START-HERE.md), read [Mark's Reverse-Engineering Guide](docs/REVERSE-ENGINEERING-GUIDE.md) for the full 6-step rebuild workflow and copy-ready prompts, and see [the Autonomous Voice Testing Playbook](docs/VOICE-TESTING-PLAYBOOK.md) for the speaker-to-mic testing loop. Here is what to expect when you try the filmed demos:
 
-- **The filmed demos ran on macOS.** Windows remains experimental and Linux is a preview. See [platform status](#status-at-a-glance).
+- **The filmed demos ran on macOS.** Windows remains experimental and Linux is a Hover+ preview, with desktop control being added and a live Kubuntu test still owed. See [platform status](#status-at-a-glance).
 - **The opening demos used a Mac, Chrome, Fish Audio, Firecrawl and a Google key**, all set up beforehand. Each of those is optional here, and each demo needs the service it used.
 - **The research and infographic demos had help.** The filming build carried a short note about the product being discussed, because speech recognition and web search both confuse its name with the sport. That note is not in this repo. Ask the same question here and you get what a general search returns.
 - **The live voice segment used a Fish agent tuned in the author's account** for faster interruption. A new account starts with Fish's defaults.
@@ -283,6 +326,15 @@ scripts/build-dmg.sh
 ```powershell
 npm run bundle -- --bundles nsis,msi --target x86_64-pc-windows-msvc --ci
 ```
+
+**Linux .deb** for Kubuntu 26.04 (KDE Plasma, Wayland, x86_64), the supported Hover+ package. No FUSE, no AppImage:
+
+```sh
+node scripts/package-linux-deb.mjs --check   # validate packaging templates only
+node scripts/package-linux-deb.mjs           # build the release binary, then package
+```
+
+The frontend is embedded in the binary at build time, so the package ships the binary, a desktop entry, the icon and docs. Output and `SHA256SUMS` land in `release/`. A `--fixture` mode packages a placeholder binary to test the packaging without a full build; a fixture package is labelled as such and is not a release. [Linux guide](docs/LINUX.md#package-the-deb).
 
 Builds are not notarized or code-signed by a publisher. macOS Gatekeeper and Windows SmartScreen will warn on a downloaded copy. Building from source avoids that.
 
@@ -327,6 +379,6 @@ Delete the app, then remove what it stored.
 
 ## Contributing and license
 
-Issues and pull requests are welcome, especially first-hand reports from Windows and a real Linux adapter. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
+Issues and pull requests are welcome, especially first-hand reports from Windows and from Hover+ on KDE Wayland. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-Hover is [MIT licensed](LICENSE). The original illustrations in [docs/img](docs/img) use the same license. Interface captures use the project’s UI test fixtures with sample data.
+Hover is [MIT licensed](LICENSE), copyright Prompt Advisers. Hover+ is a fork of [promptadvisers/hover](https://github.com/promptadvisers/hover) under the same license; upstream credit and the license text stay in the repository and in the Linux package. The original illustrations in [docs/img](docs/img) use the same license. Interface captures use the project’s UI test fixtures with sample data.

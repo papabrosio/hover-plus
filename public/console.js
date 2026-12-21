@@ -20,6 +20,7 @@ import { coding } from './coding.js'
 import { studio } from './studio.js'
 import { connections } from './connections.js'
 import { renderMarkdown } from './markdown.js'
+import { statusRows, setupSteps } from './status.js'
 
 const pct = (v) => Math.round((v || 0) * 100) + '%'
 const ms = (v) => (v < 1 ? v.toFixed(2) : v < 10 ? v.toFixed(1) : String(Math.round(v)))
@@ -131,6 +132,54 @@ export function consoleUI(ctx) {
     return whenFmt.format(new Date(t))
   }
   const onConversation = () => active === 'session' || active === 'voice'
+  // Capability/status dashboard + first-run checklist (public/status.js).
+  // Self-injected after Quick setup so no layout change is needed; the
+  // parent can also call ui.status(snapshot) on every settings render
+  // for live updates. Audio support mirrors connections.js's check.
+  const statusIcons = {
+    'desktop-control': 'cursor-click',
+    'screen-capture': 'monitor',
+    'takeover-stop': 'stop-circle',
+    'credential-store': 'fingerprint',
+    provider: 'pulse',
+    voice: 'microphone',
+  }
+  function renderStatusDashboard(snapshot = current()) {
+    const anchor = $('#setup')
+    if (!anchor || !snapshot?.prefs) return
+    let box = $('#status-dashboard')
+    if (!box) {
+      box = document.createElement('section')
+      box.id = 'status-dashboard'
+      box.className = 'intro'
+      box.setAttribute('aria-label', 'Status and setup')
+      anchor.after(box)
+    }
+    const audioSupported = !!navigator.mediaDevices?.getUserMedia &&
+      (!!window.RTCPeerConnection || !!window.AudioWorkletNode)
+    const rows = statusRows(snapshot, { audioSupported })
+    const needs = rows.filter((r) => ['attention', 'unavailable', 'paid'].includes(r.state))
+    const running = ['running', 'paused', 'review'].includes(snapshot.state)
+    const summary = running
+      ? 'Running — Stop button or Esc twice stops it'
+      : needs.length
+        ? needs.length + (needs.length === 1 ? ' thing needs' : ' things need') + ' attention'
+        : 'Everything ready'
+    const open = box.querySelector('details')?.open || !snapshot.prefs.onboarded
+    const checklist = snapshot.prefs.onboarded
+      ? ''
+      : `<div class="intro-head"><h2>First-run checklist</h2></div>` +
+        setupSteps(snapshot).map((s, i) =>
+          `<div class="intro-row">${icon(s.state === 'done' ? 'check-circle' : 'caret-right')}<div><strong>${i + 1}. ${safe(s.title)}</strong><p>${safe(s.detail)}</p><p class="hint">${safe(s.next)}</p></div><span class="badge">${s.state === 'done' ? 'Done' : 'To do'}</span></div>`,
+        ).join('')
+    box.innerHTML = `<details ${open ? 'open' : ''}>
+      <summary class="intro-head"><h2>Status</h2><span class="hint" role="status">${safe(summary)}</span></summary>
+      ${rows.map((r) =>
+        `<div class="intro-row" data-status="${safe(r.id)}" data-state="${safe(r.state)}">${icon(statusIcons[r.id] || 'pulse')}<div><strong>${safe(r.title)}: ${safe(r.label)}</strong><p>${safe(r.meaning)}</p><p class="hint">Next: ${safe(r.next)}</p></div></div>`,
+      ).join('')}
+      ${checklist}
+    </details>`
+  }
   function tab(name, goal = '', panel, proposal) {
     if (!(name in tabs)) return
     if (name !== active) $('#notice').hidden = true
@@ -157,6 +206,7 @@ export function consoleUI(ctx) {
       chooseLog('speech')
       showSpeech()
     } else if (name === 'session' && log === 'speech') showSpeech()
+    if (name === 'session') renderStatusDashboard()
     if (name === 'connections') {
       config.panel(panel || undefined)
       config.probe().catch((e) => notify(e, true))
@@ -773,6 +823,7 @@ export function consoleUI(ctx) {
     tab,
     workspace,
     config,
+    status: renderStatusDashboard,
     control,
     step,
     restoreTurns,

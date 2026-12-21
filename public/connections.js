@@ -9,8 +9,8 @@ const services = {
   firecrawl: 'Firecrawl',
   anthropic: 'Anthropic',
   openai: 'OpenAI',
-  kilo: 'Kilo Gateway',
   compatible: 'Compatible API',
+  kilo: 'Kilo',
 }
 const themes = { system: 'Match system', light: 'Light', dark: 'Dark', oled: 'OLED black' }
 const permissionNames = {
@@ -79,7 +79,7 @@ function form() {
     </div>
     <div data-section="permissions" hidden>${consent()}</div>
     <div data-section="keys" hidden>
-      <div class="group"><h2>API keys</h2><p class="hint">New keys are stored in your system credential manager. Removing one restores any key in your home environment file. Saved keys are never displayed.</p><p class="hint" id="bound-key"></p>
+      <div class="group"><h2>API keys</h2><p class="hint">New keys go to your system credential manager when it answers (KDE Wallet or GNOME Keyring on Linux). If it is locked or unavailable, the key stays session-only in memory and is forgotten when Hover quits — no wallet is required. Removing a saved key restores any key in your home environment file (~/.env). Saved keys are never displayed.</p><p class="hint" id="bound-key"></p>
         ${Object.entries(services)
           .map(
             ([key, title]) =>
@@ -97,7 +97,7 @@ function form() {
       </div>
       ${bridgeForm()}
       <div class="group"><h2>Appearance</h2><div class="field-grid"><label>Theme${select('theme', themes, 'Theme')}</label></div></div>
-      <div class="group"><h2>Local profile</h2><div class="field-grid">${field('display_name', 'Display name', 'Optional', 'maxlength="32"') + field('timezone', 'Time zone', 'local', 'maxlength="64"')}</div><p class="hint">Use local for the system time zone, or enter an IANA name such as Europe/London.</p></div><div class="group"><h2>Application</h2><div class="button-row"><button class="quiet" type="button" data-action="licenses">Interface licenses</button><button type="button" class="soft danger push" data-action="quit">Quit Hover</button></div></div>
+      <div class="group"><h2>Local profile</h2><div class="field-grid">${field('display_name', 'Display name', 'Optional', 'maxlength="32"') + field('timezone', 'Time zone', 'local', 'maxlength="64"')}</div><p class="hint">Use local for the system time zone, or enter an IANA name such as Europe/London.</p></div><div class="group"><h2>Application</h2><div class="button-row"><button class="quiet" type="button" data-action="licenses">Interface licenses</button><button type="button" class="soft danger push" data-action="quit">Quit Hover+</button></div></div>
     </div>
     </div><footer class="save-bar"><span class="hint" id="save-hint">Changes apply when you save.</span><div class="button-row"><button type="button" class="quiet" id="discard-settings" data-action="discard" hidden>Discard</button><button class="primary">Save settings ${icon('check')}</button></div></footer>
     </form>`
@@ -112,13 +112,13 @@ export function connections({ send, save, refresh, current, notify, protect }) {
   const portraits = {
     fish_realtime: [
       'Speech to speech',
-      'Talk naturally or interrupt. Fish hears your voice directly and can use your tools.',
+      'Paid service. Talk naturally or interrupt. Fish hears your voice directly and can use your tools.',
     ],
-    fish: ['Full duplex', 'Fish Audio uses Live 3. You can interrupt and change direction while it speaks.'],
-    duplex: ['Full duplex', 'Talk and listen at the same time. Optimized for English.'],
-    gemini: ['Multilingual', 'Pick a voice and an accent for everyday conversation.'],
+    fish: ['Full duplex · Paid', 'Fish Audio Live 3 is a paid service. You can interrupt and change direction while it speaks.'],
+    duplex: ['Full duplex · Free tier', 'Talk and listen at the same time. Free tier is tight: about 5 requests a day, 1 session.'],
+    gemini: ['Multilingual · Free tier', 'Free tier about 20 requests a day. Pick a voice and an accent for everyday conversation.'],
     gemini4: ['Classic Live', 'Keep the previous Gemini voice experience.'],
-    text: ['Text only', 'Use the keyboard with no cloud voice session.'],
+    text: ['Text only · Recommended', 'Use the keyboard with no cloud voice session. The Hover+ default.'],
   }
   let dirty = false,
     activePanel = 'planner',
@@ -155,11 +155,6 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     $('#scroll').scrollTop = 0
   }
   panel('planner', false)
-  $('#theme').onchange = (e) => {
-    const theme = e.target.value
-    localStorage.setItem('hover-theme', theme)
-    document.documentElement.dataset.theme = theme
-  }
   $('.config-tabs').onkeydown = (e) => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return
     e.preventDefault()
@@ -189,7 +184,12 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     badge.textContent =
       voice === 'text' ? 'Microphone off' : supported ? 'Audio supported' : 'Audio unavailable'
     badge.dataset.ready = voice === 'text' ? 'off' : String(supported)
-    badge.title = supported ? 'Checks browser audio features. You still need microphone access.' : ''
+    badge.title =
+      voice === 'text'
+        ? 'Text only is the recommended default. No microphone or cloud voice session.'
+        : supported
+          ? 'Checks browser audio features. You still need microphone access.'
+          : 'Audio unavailable in this WebKitGTK build. No call is running; Text only keeps working.'
     $('#fish-voice').hidden = !['fish', 'fish_realtime'].includes(voice)
     $('#fish-live-note').hidden = voice !== 'fish_realtime'
     $('#agent').hidden = voice !== 'fish'
@@ -208,13 +208,16 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     if (!s?.prefs) return
     const source = {
       vault: 'System credential store',
+      session: 'Session only — forgotten when Hover quits',
       home: 'Home configuration',
       environment: 'Process environment',
     }
     for (const name in services)
       $('#key-' + name).textContent = s.keys[name] ? source[s.sources?.[name]] || 'Key available' : 'No key'
     $('#bound-key').textContent =
-      'Compatible API keys are bound to the saved address ' + s.prefs.compatible_url
+      'Compatible API keys are bound to the saved address ' +
+      s.prefs.compatible_url +
+      '. Kilo keys are kilo_pat_ tokens for the Kilo gateway (or KILO_PAT / KILO_API_KEY in ~/.env).'
     if (s.router_key && !s.keys.compatible)
       $('#key-compatible').textContent = 'OpenRouter key · Default endpoint only'
     for (const name in permissionNames)
@@ -253,9 +256,6 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     dirty = false
     $('#discard-settings').hidden = true
     $('#save-hint').textContent = 'Changes apply when you save.'
-    const theme = localStorage.getItem('hover-theme') || 'light'
-    document.documentElement.dataset.theme = theme
-    $('#theme').value = theme
     change()
   }
   function values() {
@@ -339,14 +339,20 @@ export function connections({ send, save, refresh, current, notify, protect }) {
     }
     const expected = current().settings_id
     const dialog = $('#dialog')
-    dialog.innerHTML = `<form id="credential"><h2>${services[name]} key</h2><p class="hint">Use a separate key for each service. Your existing key stays hidden.</p>${name === 'compatible' ? '<p class="hint">For ' + safe(current().prefs.compatible_url) + '</p>' : ''}<input type="password" required autocomplete="off" maxlength="2048" placeholder="Paste key" aria-label="New API key"><div class="button-row"><button class="quiet danger" type="button" id="remove-key">Remove saved key</button><button type="button" class="soft push" id="cancel-key">Cancel</button><button class="primary">Save key</button></div></form>`
+    dialog.innerHTML = `<form id="credential"><h2>${services[name]} key</h2><p class="hint">Use a separate key for each service. Your existing key stays hidden. If your credential store is locked or unavailable, the key is kept session-only and forgotten when Hover quits.</p>${name === 'compatible' ? '<p class="hint">For ' + safe(current().prefs.compatible_url) + '</p>' : ''}${name === 'kilo' ? '<p class="hint">Paste a Kilo personal access token starting with kilo_pat_. Legacy JWT keys are not accepted.</p>' : ''}<input type="password" required autocomplete="off" maxlength="2048" placeholder="Paste key" aria-label="New API key"><div class="button-row"><button class="quiet danger" type="button" id="remove-key">Remove saved key</button><button type="button" class="soft push" id="cancel-key">Cancel</button><button class="primary">Save key</button></div></form>`
     const update = (value) =>
       protect(null, async () => {
         $('#credential input').value = ''
         dialog.close()
         await send('key', { name, value, expected })
         await refresh()
-        notify(value ? 'Key saved' : 'Saved override removed')
+        notify(
+          !value
+            ? 'Saved override removed'
+            : current()?.sources?.[name] === 'session'
+              ? 'Key saved for this session only — forgotten when Hover quits'
+              : 'Key saved',
+        )
       })
     $('#credential').onsubmit = (e) => {
       e.preventDefault()

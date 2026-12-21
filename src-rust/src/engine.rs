@@ -1424,14 +1424,14 @@ impl Runtime {
             Vessel::Gemini | Vessel::Carbon if !k.present("google") => {
                 "Add a Google API key, or choose another model in Connections"
             }
+            Vessel::Kilo if !k.present("kilo") => {
+                "Add a Kilo kilo_pat_ token, or choose another model in Connections"
+            }
             Vessel::Openai if !k.present("openai") => {
                 "Add an OpenAI API key, or choose another model in Connections"
             }
             Vessel::Anthropic if !k.present("anthropic") => {
                 "Add an Anthropic API key, or choose another model in Connections"
-            }
-            Vessel::Kilo if !k.present("kilo") => {
-                "Add a Kilo API key, or choose another model in Connections"
             }
             Vessel::Codex if providers::executable("codex").is_none() => {
                 "Install the Codex command line tool, or choose another model in Connections"

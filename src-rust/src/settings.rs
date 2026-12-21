@@ -97,13 +97,13 @@ pub enum Vessel {
     Codex,
     Claude,
     Anthropic,
-    Kilo,
     #[default]
     Gemini,
     Carbon,
     Local,
     Compatible,
     Openai,
+    Kilo,
 }
 #[derive(Debug, Default, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -127,6 +127,18 @@ pub enum Protocol {
 }
 
 pub const ROUTER_BASE: &str = "https://openrouter.ai/api/v1";
+pub const KILO_BASE: &str = "https://ai-gateway.kilo.ai/api/v1";
+/// Free vision default. NVIDIA trial endpoints may log requests; the UI
+/// says so next to the Kilo provider.
+pub const KILO_DEFAULT_MODEL: &str = "nvidia/nemotron-3.5-super-vl:free";
+
+/// Kilo keys are personal access tokens. Legacy JWTs are deliberately not
+/// accepted for the Kilo service (they were rejected by the gateway in
+/// practice); other services keep their own formats.
+pub fn valid_kilo_key(key: &str) -> bool {
+    key.strip_prefix("kilo_pat_")
+        .is_some_and(|rest| rest.len() >= 8 && !rest.chars().any(char::is_whitespace))
+}
 
 /// Normalize a pasted root or request URL before choosing its credential.
 pub fn api_base(raw: &str, local: bool, protocol: Protocol) -> Result<String> {
@@ -285,10 +297,7 @@ pub struct Prefs {
     pub local_model: String,
     pub compatible_url: String,
     pub compatible_model: String,
-    pub kilo_json: bool,
     pub kilo_model: String,
-    pub kilo_protocol: Protocol,
-    pub kilo_url: String,
     pub agent_id: String,
     pub fish_voice: String,
     pub gemini_voice: String,
@@ -309,7 +318,11 @@ impl Default for Prefs {
     fn default() -> Self {
         Self {
             vessel: Vessel::Gemini,
-            voice: Speech::Fish,
+            voice: if cfg!(target_os = "linux") {
+                Speech::Text
+            } else {
+                Speech::Fish
+            },
             reflex: true,
             local_only: false,
             screen: false,
@@ -325,10 +338,6 @@ impl Default for Prefs {
             claude_model: String::new(),
             openai_model: "gpt-4.1-mini".into(),
             anthropic_model: "claude-sonnet-4-6".into(),
-            kilo_json: true,
-            kilo_model: String::new(),
-            kilo_protocol: Protocol::Chat,
-            kilo_url: String::new(),
             local_protocol: Protocol::Chat,
             compatible_protocol: Protocol::Chat,
             local_json: true,
@@ -337,6 +346,7 @@ impl Default for Prefs {
             local_model: "qwen3:0.6b".into(),
             compatible_url: ROUTER_BASE.into(),
             compatible_model: "openai/gpt-4.1-mini".into(),
+            kilo_model: KILO_DEFAULT_MODEL.into(),
             agent_id: String::new(),
             fish_voice: String::new(),
             gemini_voice: "Aoede".into(),
@@ -369,9 +379,9 @@ impl Prefs {
             }
             Vessel::Openai => ("OpenAI API", &self.openai_model),
             Vessel::Anthropic => ("Anthropic API", &self.anthropic_model),
-            Vessel::Kilo => ("Kilo Gateway", &self.kilo_model),
             Vessel::Local => ("Local", &self.local_model),
             Vessel::Compatible => ("Compatible API", &self.compatible_model),
+            Vessel::Kilo => ("Kilo", &self.kilo_model),
         };
         if model.is_empty() {
             name.into()
@@ -393,6 +403,7 @@ impl Prefs {
             Vessel::Anthropic => &mut self.anthropic_model,
             Vessel::Local => &mut self.local_model,
             Vessel::Compatible => &mut self.compatible_model,
+            Vessel::Kilo => &mut self.kilo_model,
             Vessel::Gemini | Vessel::Carbon => {
                 bail!("Gemini has fixed models. Choose Neon or Carbon.")
             }
@@ -424,13 +435,6 @@ impl Prefs {
         }
         api_base(&self.local_url, true, self.local_protocol)?;
         api_base(&self.compatible_url, false, self.compatible_protocol)?;
-        if self.vessel == Vessel::Kilo {
-            ensure!(
-                valid_model(&self.kilo_model),
-                "Enter a valid model ID"
-            );
-            api_base(&self.kilo_url, false, self.kilo_protocol)?;
-        }
         ensure!(
             valid_profile(&self.claude_profile) && valid_profile(&self.codex_profile),
             "Profile names need lowercase letters, numbers, underscores or hyphens"
@@ -446,6 +450,7 @@ impl Prefs {
             &self.anthropic_model,
             &self.local_model,
             &self.compatible_model,
+            &self.kilo_model,
         ] {
             ensure!(valid_model(name), "Enter a valid model ID");
         }
@@ -489,10 +494,9 @@ pub const SERVICES: [&str; 7] = [
     "firecrawl",
     "anthropic",
     "openai",
-    "kilo",
     "compatible",
+    "kilo",
 ];
-#[cfg(any(windows, target_os = "macos"))]
 const SERVICE: &str = "app.reflexdesk.desktop";
 #[cfg(target_os = "macos")]
 mod vault {
@@ -564,14 +568,136 @@ mod vault {
         Ok(())
     }
 }
+/// Linux (and other non-macOS/Windows) credential store: the freedesktop
+/// Secret Service through `secret-tool` (libsecret), which KDE Wallet and
+/// GNOME Keyring both serve. The wallet is optional, never required: a
+/// missing `secret-tool`, no Secret Service, or a locked wallet that does
+/// not unlock promptly all report failure and the caller falls back to a
+/// session-only in-memory key instead of a dead screen or retry loop.
+/// Keys travel on stdin/stdout only, never in argv or logs.
 #[cfg(not(any(windows, target_os = "macos")))]
 mod vault {
     use super::*;
-    pub fn get(_: &str) -> Option<String> {
-        None
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+    /// Once the store proves unreachable (missing tool, no service, unlock
+    /// timeout), stop asking for a minute so startup and saves never stall
+    /// service by service. After that, a wallet the user has since unlocked
+    /// gets another chance on the next save or reload.
+    static UNAVAILABLE: LazyLock<Mutex<Option<std::time::Instant>>> =
+        LazyLock::new(|| Mutex::new(None));
+    fn mark_unavailable() {
+        if let Ok(mut slot) = UNAVAILABLE.lock() {
+            *slot = Some(std::time::Instant::now());
+        }
     }
-    pub fn set(_: &str, _: &str) -> Result<()> {
-        bail!("OS credential storage unavailable")
+    fn unavailable() -> bool {
+        UNAVAILABLE
+            .lock()
+            .is_ok_and(|slot| slot.is_some_and(|at| at.elapsed() < Duration::from_secs(60)))
+    }
+
+    fn run(args: &[&str], stdin: Option<&str>, secs: u64) -> Result<Option<String>> {
+        if unavailable() {
+            bail!("Secret Service unavailable");
+        }
+        let mut child = match Command::new("secret-tool")
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        {
+            Ok(child) => child,
+            Err(_) => {
+                mark_unavailable();
+                bail!("secret-tool unavailable");
+            }
+        };
+        if let Some(value) = stdin {
+            if let Some(mut pipe) = child.stdin.take() {
+                let _ = pipe.write_all(value.as_bytes());
+            }
+        } else {
+            drop(child.stdin.take());
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(secs);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let mut out = String::new();
+                    if let Some(mut pipe) = child.stdout.take() {
+                        let _ = pipe.read_to_string(&mut out);
+                    }
+                    let mut err = String::new();
+                    if let Some(mut pipe) = child.stderr.take() {
+                        let _ = pipe.read_to_string(&mut err);
+                    }
+                    if status.success() {
+                        return Ok(Some(out));
+                    }
+                    let lower = err.to_ascii_lowercase();
+                    if [
+                        "locked",
+                        "no such secret service",
+                        "org.freedesktop.secrets",
+                        "d-bus",
+                        "dbus",
+                        "not available",
+                        "no service",
+                    ]
+                    .iter()
+                    .any(|hint| lower.contains(hint))
+                    {
+                        mark_unavailable();
+                    }
+                    // A plain lookup miss also lands here; that is not an
+                    // error the user should ever see.
+                    return Ok(None);
+                }
+                Ok(None) => {
+                    if std::time::Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        mark_unavailable();
+                        bail!("Secret Service did not answer");
+                    }
+                    std::thread::sleep(Duration::from_millis(25));
+                }
+                Err(_) => bail!("Secret Service unavailable"),
+            }
+        }
+    }
+    pub fn get(name: &str) -> Option<String> {
+        // Short budget: an unlock prompt the user ignores must not stall
+        // startup. Session keys and ~/.env still apply.
+        let out = run(&["lookup", "service", SERVICE, "account", name], None, 4).ok()??;
+        let value = out.trim_end_matches(['\n', '\r']).to_owned();
+        (!value.is_empty() && !value.chars().any(char::is_whitespace)).then_some(value)
+    }
+    pub fn set(name: &str, value: &str) -> Result<()> {
+        if value.is_empty() {
+            // Clearing a key that was never stored exits non-zero in some
+            // libsecret versions; removal is best-effort here and the
+            // session copy is always cleared by the caller.
+            let _ = run(&["clear", "service", SERVICE, "account", name], None, 4)?;
+            return Ok(());
+        }
+        // Longer budget so a KDE Wallet unlock prompt can be answered.
+        // Timing out is fine: the caller keeps the key for this session.
+        let label = format!("Hover {name}");
+        match run(
+            &[
+                "store", "--label", &label, "service", SERVICE, "account", name,
+            ],
+            Some(value),
+            20,
+        )? {
+            Some(_) => Ok(()),
+            None => bail!("Secret Service refused the key"),
+        }
     }
 }
 
@@ -605,9 +731,62 @@ pub fn data_dir() -> PathBuf {
             .join("ReflexDesk")
     })
 }
-/// The OS credential store belongs to the default profile only.
+/// The OS credential store belongs to the default profile only. On Linux
+/// the Secret Service (KDE Wallet / GNOME Keyring via `secret-tool`) is
+/// attempted when present but never required: `Keys::save` falls back to a
+/// session-only key, so key saving works whether or not the platform
+/// capability table has caught up. An isolated profile is session-only.
 pub fn use_vault() -> bool {
-    isolated_dir().is_none() && crate::platform::capabilities().credential_store
+    isolated_dir().is_none()
+        && (crate::platform::capabilities().credential_store
+            || cfg!(not(any(windows, target_os = "macos"))))
+}
+
+/// Session-only keys: held in memory for this process, never written to
+/// disk, forgotten when Hover quits. This is the fallback when no
+/// credential store answers (locked/absent KDE Wallet, no Secret Service,
+/// no `secret-tool`) and the only store an isolated profile may use.
+/// Keyed by vault name, so compatible keys stay bound to their endpoint.
+#[derive(Default)]
+pub struct SessionKeys {
+    values: Mutex<HashMap<String, String>>,
+}
+impl SessionKeys {
+    pub fn get(&self, name: &str) -> Option<String> {
+        self.values.lock().ok()?.get(name).cloned()
+    }
+    pub fn set(&self, name: &str, value: &str) {
+        if let Ok(mut values) = self.values.lock() {
+            if value.is_empty() {
+                values.remove(name);
+            } else {
+                values.insert(name.to_owned(), value.to_owned());
+            }
+        }
+    }
+    pub fn remove(&self, name: &str) {
+        self.set(name, "");
+    }
+}
+static SESSION_KEYS: LazyLock<SessionKeys> = LazyLock::new(SessionKeys::default);
+pub fn session_keys() -> &'static SessionKeys {
+    &SESSION_KEYS
+}
+
+/// Precedence for one service: an explicit session save is newest, then
+/// the OS credential store, then the environment / ~/.env candidate.
+pub fn resolve_key(
+    session: Option<String>,
+    vault: Option<String>,
+    env: Option<(&'static str, String)>,
+) -> Option<(&'static str, String)> {
+    if let Some(value) = session {
+        return Some(("session", value));
+    }
+    if let Some(value) = vault {
+        return Some(("vault", value));
+    }
+    env
 }
 /// The environment file this profile reads keys from, if any.
 fn env_file() -> Option<PathBuf> {
@@ -697,11 +876,17 @@ impl Keys {
         Ok(Self::load_for(use_vault, &base))
     }
     fn load_for(use_vault: bool, base: &str) -> Self {
+        // An isolated profile reads no ~/.env and inherits no process
+        // environment keys: session-only, plus an explicitly named
+        // HOVER_ENV_FILE if the operator set one for testing.
+        let isolated = isolated_dir().is_some();
         let mut env = load_home_env();
         let file_keys: std::collections::HashSet<_> = env.keys().cloned().collect();
-        for (k, v) in std::env::vars_os() {
-            if let (Ok(k), Ok(v)) = (k.into_string(), v.into_string()) {
-                env.entry(k).or_insert(v);
+        if !isolated {
+            for (k, v) in std::env::vars_os() {
+                if let (Ok(k), Ok(v)) = (k.into_string(), v.into_string()) {
+                    env.entry(k).or_insert(v);
+                }
             }
         }
         let mut values = HashMap::new();
@@ -728,39 +913,49 @@ impl Keys {
             ("fish", &["FISH_API_KEY", "FISH_AUDIO_API_KEY"]),
             ("anthropic", &["ANTHROPIC_API_KEY"]),
             ("openai", &["OPENAI_API_KEY"]),
-            ("kilo", &["KILO_API_KEY"]),
             ("compatible", &["COMPATIBLE_API_KEY"]),
             ("openrouter", &["OPENROUTER_API_KEY"]),
             ("firecrawl", &["FIRECRAWL_API_KEY"]),
+            ("kilo", &["KILO_PAT", "KILO_API_KEY"]),
             ("claude", &["CLAUDE_CODE_OAUTH_TOKEN"]),
         ] {
-            let stored = if use_vault && SERVICES.contains(&n) {
-                if n == "compatible" {
-                    // Unscoped legacy keys require explicit re-entry for a specific endpoint.
-                    vault::get(&Self::endpoint_vault(base))
-                } else {
-                    vault::get(n)
-                }
+            let vault_name = if n == "compatible" {
+                // Unscoped legacy keys require explicit re-entry for a specific endpoint.
+                Self::endpoint_vault(base)
+            } else {
+                n.to_owned()
+            };
+            // Session keys apply in every profile (they are the isolated
+            // profile's only store); the OS store is default-profile only.
+            let session = SERVICES
+                .contains(&n)
+                .then(|| session_keys().get(&vault_name))
+                .flatten();
+            let stored = if use_vault && !isolated && SERVICES.contains(&n) {
+                vault::get(&vault_name)
             } else {
                 None
             };
             let candidate = names.iter().find_map(|k| {
                 env.get(*k)
                     .filter(|s| !s.trim().is_empty())
+                    // A legacy Kilo JWT in the environment is not a Kilo
+                    // key Hover will send; only kilo_pat_ tokens count.
+                    .filter(|s| n != "kilo" || valid_kilo_key(s.trim()))
                     .map(|v| (*k, v))
             });
-            let value = match (stored, candidate) {
-                (Some(v), _) => Some(("vault", v)),
-                (None, Some((key, v))) if n != "compatible" || remote_match => Some((
+            let env_value = match candidate {
+                Some((key, v)) if n != "compatible" || remote_match => Some((
                     if file_keys.contains(key) {
                         "home"
                     } else {
                         "environment"
                     },
-                    v.clone(),
+                    v.trim().to_owned(),
                 )),
                 _ => None,
             };
+            let value = resolve_key(session, stored, env_value);
             if let Some((source, v)) = value {
                 sources.insert(n, source);
                 hidden.push(v.clone());
@@ -780,6 +975,18 @@ impl Keys {
             voice,
             agent,
             redactor: Redactor::new(hidden),
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn fixture(pairs: &[(&str, &str)]) -> Self {
+        Self {
+            values: Arc::new(
+                pairs
+                    .iter()
+                    .map(|(k, v)| (k.to_string(), v.to_string()))
+                    .collect(),
+            ),
+            ..Default::default()
         }
     }
     pub fn present(&self, name: &str) -> bool {
@@ -813,19 +1020,82 @@ impl Keys {
             .map(|s| s.as_str())
             .ok_or_else(|| anyhow!("Connect {n} in Connections"))
     }
-    pub fn save(n: &str, s: &str, p: &Prefs) -> Result<Self> {
+    /// Validate a key being saved. A `kilo_pat_` token is welcome under
+    /// Kilo or under a compatible endpoint; the Kilo service itself only
+    /// accepts `kilo_pat_` tokens, never a legacy JWT. Removing a key
+    /// (empty value) is always allowed.
+    pub fn validate_credential(n: &str, s: &str) -> Result<()> {
         ensure!(
             SERVICES.contains(&n) && s.len() <= 2048 && !s.chars().any(char::is_whitespace),
             "Invalid credential"
         );
+        if n == "kilo" && !s.is_empty() {
+            ensure!(
+                valid_kilo_key(s),
+                "Kilo keys start with kilo_pat_. Create a personal access token in Kilo and paste that; legacy JWT keys are not accepted."
+            );
+        }
+        Ok(())
+    }
+    /// Save through `vault_set`, falling back to the session store when
+    /// the credential store cannot answer. Returns where the key landed:
+    /// "vault", "session", or "removed". Removal always clears the
+    /// session copy and attempts the vault, so any ~/.env key applies
+    /// again; it only errors when `vault_required` (macOS/Windows, where
+    /// the store is expected to answer) and the vault delete fails.
+    pub fn save_with(
+        session: &SessionKeys,
+        n: &str,
+        s: &str,
+        p: &Prefs,
+        vault_required: bool,
+        vault_set: impl Fn(&str, &str) -> Result<()>,
+    ) -> Result<&'static str> {
+        Self::validate_credential(n, s)?;
         let key = if n == "compatible" {
             Self::endpoint_vault(&api_base(&p.compatible_url, false, p.compatible_protocol)?)
         } else {
             n.to_owned()
         };
-        vault::set(&key, s)
-            .map_err(|_| anyhow!("Could not save the key in your system credential store"))?;
-        Self::for_prefs(true, p)
+        if s.is_empty() {
+            session.remove(&key);
+            match vault_set(&key, "") {
+                Ok(()) => Ok("removed"),
+                Err(_) if !vault_required => Ok("removed"),
+                Err(_) => Err(anyhow!(
+                    "Could not remove the key from your system credential store"
+                )),
+            }
+        } else {
+            match vault_set(&key, s) {
+                Ok(()) => {
+                    session.remove(&key);
+                    Ok("vault")
+                }
+                Err(_) if !vault_required => {
+                    session.set(&key, s);
+                    Ok("session")
+                }
+                Err(_) => Err(anyhow!(
+                    "Could not save the key in your system credential store"
+                )),
+            }
+        }
+    }
+    pub fn save(n: &str, s: &str, p: &Prefs) -> Result<Self> {
+        // Wallet-optional: on Linux a locked/absent KDE Wallet, missing
+        // Secret Service or missing secret-tool keeps the key for this
+        // session instead of failing. An isolated profile never touches
+        // the OS store at all.
+        let isolated = isolated_dir().is_some();
+        let vault_required = !isolated && cfg!(any(windows, target_os = "macos"));
+        Self::save_with(session_keys(), n, s, p, vault_required, |key, value| {
+            if isolated {
+                bail!("Isolated profile is session-only");
+            }
+            vault::set(key, value)
+        })?;
+        Self::for_prefs(use_vault(), p)
     }
 }
 pub fn save_prefs(dir: &Path, p: &Prefs, keys: &Keys) -> Result<()> {
@@ -867,13 +1137,13 @@ pub fn load_prefs(dir: &Path, keys: &Keys) -> Prefs {
             if !keys.present("google") {
                 // Explicit API keys come first, then installed subscription
                 // CLIs, then a local model server. Hover never reads another
-                // tool's credential files.
-                if keys.present("openai") {
+                // tool's credential files. Kilo's free models come first.
+                if keys.present("kilo") {
+                    p.vessel = Vessel::Kilo;
+                } else if keys.present("openai") {
                     p.vessel = Vessel::Openai;
                 } else if keys.present("anthropic") {
                     p.vessel = Vessel::Anthropic;
-                } else if keys.present("kilo") {
-                    p.vessel = Vessel::Kilo;
                 } else if keys.present("openrouter") {
                     p.vessel = Vessel::Compatible;
                     p.compatible_url = ROUTER_BASE.into();
@@ -1112,7 +1382,6 @@ mod tests {
             ("google", Vessel::Gemini),
             ("openai", Vessel::Openai),
             ("anthropic", Vessel::Anthropic),
-            ("kilo", Vessel::Kilo),
             ("openrouter", Vessel::Compatible),
             ("claude", Vessel::Claude),
         ] {
@@ -1141,5 +1410,160 @@ mod tests {
             },
         );
         assert_eq!(fish_prefs.voice, Speech::FishRealtime);
+    }
+    #[test]
+    fn kilo_pat_tokens_are_required_for_kilo_and_welcome_elsewhere() {
+        assert!(valid_kilo_key("kilo_pat_fixture123"));
+        for bad in [
+            "",
+            "kilo_pat_",
+            "kilo_pat_short",
+            "eyJhbGciOiJIUzI1NiJ9.payload.sig",
+            "sk-fixture",
+        ] {
+            assert!(!valid_kilo_key(bad), "{bad}");
+        }
+        // Kilo service: only kilo_pat_, with a clear error; removal allowed.
+        assert!(Keys::validate_credential("kilo", "kilo_pat_fixture123").is_ok());
+        let err = Keys::validate_credential("kilo", "eyJhbGciOiJIUzI1NiJ9.payload.sig")
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("kilo_pat_"), "{err}");
+        assert!(Keys::validate_credential("kilo", "").is_ok());
+        // The same token under a compatible endpoint is not rejected, and
+        // other services keep their own formats.
+        assert!(Keys::validate_credential("compatible", "kilo_pat_fixture123").is_ok());
+        assert!(Keys::validate_credential("openai", "sk-fixture").is_ok());
+        assert!(Keys::validate_credential("nope", "kilo_pat_fixture123").is_err());
+    }
+    #[test]
+    fn session_fallback_saves_loads_and_removes_when_vault_fails() {
+        let session = SessionKeys::default();
+        let prefs = Prefs::default();
+        let locked = |_: &str, _: &str| -> Result<()> { bail!("wallet locked") };
+        // Save with a locked/absent wallet: session-only, not an error.
+        let landed = Keys::save_with(
+            &session,
+            "kilo",
+            "kilo_pat_fixture123",
+            &prefs,
+            false,
+            locked,
+        )
+        .unwrap();
+        assert_eq!(landed, "session");
+        assert_eq!(session.get("kilo").as_deref(), Some("kilo_pat_fixture123"));
+        // Session wins over vault and env while it exists.
+        let resolved = resolve_key(
+            session.get("kilo"),
+            Some("vault-value".into()),
+            Some(("home", "env-value".into())),
+        );
+        assert_eq!(resolved, Some(("session", "kilo_pat_fixture123".into())));
+        // Removal clears the session copy even if the vault still cannot
+        // answer, and the ~/.env key applies again.
+        let landed = Keys::save_with(&session, "kilo", "", &prefs, false, locked).unwrap();
+        assert_eq!(landed, "removed");
+        assert!(session.get("kilo").is_none());
+        let resolved = resolve_key(
+            session.get("kilo"),
+            None,
+            Some(("home", "env-value".into())),
+        );
+        assert_eq!(resolved, Some(("home", "env-value".into())));
+        // A working vault takes the key and clears any session copy.
+        Keys::save_with(
+            &session,
+            "kilo",
+            "kilo_pat_fixture123",
+            &prefs,
+            false,
+            locked,
+        )
+        .unwrap();
+        let landed = Keys::save_with(
+            &session,
+            "kilo",
+            "kilo_pat_fixture456",
+            &prefs,
+            false,
+            |_, _| Ok(()),
+        )
+        .unwrap();
+        assert_eq!(landed, "vault");
+        assert!(session.get("kilo").is_none());
+        // Where the store is required (macOS/Windows), failure still errors
+        // and nothing is silently kept.
+        assert!(Keys::save_with(
+            &session,
+            "kilo",
+            "kilo_pat_fixture123",
+            &prefs,
+            true,
+            locked
+        )
+        .is_err());
+        assert!(session.get("kilo").is_none());
+    }
+    #[test]
+    fn compatible_session_keys_stay_bound_to_their_endpoint() {
+        let session = SessionKeys::default();
+        let mut prefs = Prefs {
+            compatible_url: "https://gateway.example.test/v1".into(),
+            ..Default::default()
+        };
+        let locked = |_: &str, _: &str| -> Result<()> { bail!("no wallet") };
+        Keys::save_with(
+            &session,
+            "compatible",
+            "kilo_pat_fixture123",
+            &prefs,
+            false,
+            locked,
+        )
+        .unwrap();
+        let bound = Keys::endpoint_vault("https://gateway.example.test/v1");
+        assert_eq!(session.get(&bound).as_deref(), Some("kilo_pat_fixture123"));
+        prefs.compatible_url = "https://other.example.test/v1".into();
+        let other = Keys::endpoint_vault("https://other.example.test/v1");
+        assert!(session.get(&other).is_none());
+    }
+    #[test]
+    fn kilo_prefs_round_trip_with_free_vision_default() {
+        let p = Prefs::default();
+        assert_eq!(p.kilo_model, KILO_DEFAULT_MODEL);
+        assert!(valid_model(&p.kilo_model), "colon :free IDs validate");
+        p.validate().unwrap();
+        // Old settings files gain the Kilo default without changing vessel.
+        let old: Prefs =
+            serde_json::from_value(serde_json::json!({"vessel":"compatible"})).unwrap();
+        assert_eq!(old.kilo_model, KILO_DEFAULT_MODEL);
+        old.validate().unwrap();
+        // Kilo vessel + custom colon model survive a round-trip and keep
+        // their own model slot.
+        let mut p = Prefs {
+            vessel: Vessel::Kilo,
+            ..Default::default()
+        };
+        p.set_model("org/vision-model:free").unwrap();
+        p.validate().unwrap();
+        assert!(p.executor().starts_with("org/vision-model:free"));
+        let back: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+        assert_eq!(serde_json::to_value(Vessel::Kilo).unwrap(), "kilo");
+        assert!(SERVICES.contains(&"kilo"));
+    }
+    #[test]
+    fn first_run_picks_kilo_free_models() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut values = HashMap::new();
+        values.insert("kilo".into(), "kilo_pat_fixture123".into());
+        values.insert("openai".into(), "test-key".into());
+        let keys = Keys {
+            values: Arc::new(values),
+            ..Default::default()
+        };
+        assert_eq!(load_prefs(dir.path(), &keys).vessel, Vessel::Kilo);
+        assert!(keys.status()["kilo"]);
     }
 }

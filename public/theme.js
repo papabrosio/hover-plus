@@ -2,7 +2,9 @@ let system
 let current = 'system'
 
 export function resolveTheme(theme, systemDark = false) {
-  if (theme === 'light' || theme === 'dark') return theme
+  // Fixed choices (including true-black OLED) ignore the OS setting;
+  // only 'system' — and any unknown or missing value — tracks it.
+  if (theme === 'light' || theme === 'dark' || theme === 'oled') return theme
   return systemDark ? 'dark' : 'light'
 }
 

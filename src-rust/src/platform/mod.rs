@@ -14,11 +14,23 @@ pub use macos::Native;
 pub(crate) use windows::region;
 #[cfg(windows)]
 pub use windows::Native;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(target_os = "linux")]
+pub(crate) mod linux;
+/// accounts.rs opens setup guides through `unsupported::open_browser` on
+/// every non-macOS/Windows host; on Linux that is the real adapter.
+#[cfg(target_os = "linux")]
+pub(crate) use linux as unsupported;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::linux_report;
+#[cfg(target_os = "linux")]
+pub(crate) use linux::region;
+#[cfg(target_os = "linux")]
+pub use linux::Native;
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) mod unsupported;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub use unsupported::Native;
-#[cfg(not(any(windows, target_os = "macos")))]
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 pub(crate) fn region() -> String {
     String::new()
 }
@@ -136,7 +148,35 @@ pub fn capabilities() -> Capabilities {
             content_protection: true,
         }
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        // AT-SPI reading + RemoteDesktop portal input + Screenshot portal,
+        // with one consent dialog per run. No takeover detection: Wayland
+        // does not let an application observe physical input, so
+        // takeover_monitor stays false and stop is the in-app button, KDE's
+        // sharing indicator, or the bound stop shortcut. Tab batches,
+        // display targeting, window actions and system commands have no
+        // Linux adapter yet. credential_store: Secret Service (KDE Wallet)
+        // when available, session-only fallback when locked or absent.
+        Capabilities {
+            platform: "linux",
+            desktop_control: true,
+            takeover_monitor: false,
+            screen_capture: true,
+            tab_batches: false,
+            displays: false,
+            window_actions: false,
+            system_commands: false,
+            grok_composer: false,
+            credential_store: true,
+            // Wayland compositors do not let an application register one;
+            // bind `reflexdesk --toggle` in the compositor instead. X11
+            // keeps the in-app registration.
+            global_shortcut: std::env::var_os("WAYLAND_DISPLAY").is_none(),
+            content_protection: false,
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     {
         Capabilities {
             platform: "linux",
@@ -149,8 +189,7 @@ pub fn capabilities() -> Capabilities {
             system_commands: false,
             grok_composer: false,
             credential_store: false,
-            // Wayland compositors do not let an application register one.
-            global_shortcut: std::env::var_os("WAYLAND_DISPLAY").is_none(),
+            global_shortcut: false,
             content_protection: false,
         }
     }

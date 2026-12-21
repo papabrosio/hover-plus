@@ -13,6 +13,7 @@ const harnesses = {
   anthropic: { name: "Anthropic API", list: true },
   local: { name: "Local", list: true },
   compatible: { name: "Compatible API", list: true },
+  kilo: { name: "Kilo", list: true },
 };
 
 export const hasModelChoice = (prefs) => !!harnesses[prefs.vessel];

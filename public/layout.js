@@ -18,11 +18,11 @@ export const sw = (key, title, desc) =>
 export const providers = {
   gemini: 'Gemini 4 Neon · API',
   carbon: 'Gemini 4 Carbon · API',
+  kilo: 'Kilo · Free models',
   codex: 'Codex · ChatGPT',
   claude: 'Claude · Subscription',
   anthropic: 'Anthropic API',
   openai: 'OpenAI API',
-  kilo: 'Kilo Gateway',
   local: 'Local model',
   compatible: 'Compatible API',
 }
@@ -45,12 +45,12 @@ export const executionPrefs = (value) =>
     ? { vessel: 'codex', codex_preset: value === 'codex' ? 'standard' : value }
     : { vessel: value }
 export const voices = {
-  fish: 'Fish Audio · Live 3',
-  fish_realtime: 'Fish Audio · Realtime',
-  gemini: 'Gemini Live 1',
-  duplex: 'Gemini Live Duplex 1',
-  gemini4: 'Gemini 4 Live',
-  text: 'Text only',
+  text: 'Text only (recommended)',
+  duplex: 'Gemini Live Duplex 1 (free)',
+  gemini: 'Gemini Live 1 (free)',
+  gemini4: 'Gemini 4 Live (free)',
+  fish: 'Fish Audio · Live 3 (paid)',
+  fish_realtime: 'Fish Audio · Realtime (paid)',
 }
 export const googleVoice = (service) => ['gemini', 'duplex', 'gemini4'].includes(service)
 export const modes = { drive: 'Safety', yolo: 'YOLO' }
@@ -370,7 +370,7 @@ function voiceChooser() {
 }
 export function consoleView() {
   return `<div class="desktop">
-  <nav aria-label="Workspace"><div class="logo">${mark}<b>Hover</b></div><div class="nav-items">
+  <nav aria-label="Workspace"><div class="logo">${mark}<b>Hover<span class="plus" aria-hidden="true">+</span></b></div><div class="nav-items">
     ${nav('session')}
     ${nav('voice')}
     <div class="nav-group">Tools</div>
@@ -379,7 +379,7 @@ export function consoleView() {
   </nav>
   <article>
     <header class="app-head">
-      <div class="voice-brand">${mark}<b>Hover</b></div>
+      <div class="voice-brand">${mark}<b>Hover<span class="plus" aria-hidden="true">+</span></b></div>
       <div class="vessel">${icon('stack-simple')}${select('vessel', executors, 'Active execution model', 'bare')}</div><span class="divider"></span><button class="reflex-link" data-tab="connections" data-destination="planner">${icon('lightning')}<span id="reflex-label"></span></button><span class="push"></span><button class="link float-launch" data-action="widget">${icon('cursor')} Command bar <kbd id="hotkey" aria-hidden="true">⌥ Space</kbd></button>${stop}
       <div class="voice-window-controls">
         <button type="button" data-action="minimize-voice">${icon('minus')}Minimize</button>

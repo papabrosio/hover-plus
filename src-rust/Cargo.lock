@@ -2963,6 +2963,7 @@ dependencies = [
  "unicode-normalization",
  "uuid",
  "windows",
+ "zbus",
 ]
 
 [[package]]

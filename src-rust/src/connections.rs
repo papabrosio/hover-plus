@@ -146,7 +146,10 @@ impl Connections {
                 let _guard = rt.edit()?;
                 let p = self.revision(rt, &data)?;
                 let next = if op == "key" {
-                    ensure!(self.vault, "A credential store is required");
+                    // Wallet-optional: Keys::save falls back to a
+                    // session-only key when no credential store answers
+                    // (locked/absent KDE Wallet on Linux, isolated
+                    // profile), so saving never dead-ends here.
                     Keys::save(arg("name")?, arg("value")?.trim(), &p)?
                 } else {
                     Keys::for_prefs(self.vault, &p)?
@@ -269,9 +272,11 @@ impl Connections {
                                 list
                             }
                         }
-                        Vessel::Local | Vessel::Compatible | Vessel::Openai | Vessel::Anthropic | Vessel::Kilo => {
-                            Target::new(&p, &k)?.models(&rt.http, &k).await?
-                        }
+                        Vessel::Local
+                        | Vessel::Compatible
+                        | Vessel::Openai
+                        | Vessel::Anthropic
+                        | Vessel::Kilo => Target::new(&p, &k)?.models(&rt.http, &k).await?,
                         _ => bail!("This provider uses its own model list"),
                     };
                     return Ok(json!({"models":models,"provider":p.vessel}));

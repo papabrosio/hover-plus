@@ -189,7 +189,11 @@ async fn services() -> (Lab, String) {
     // An isolated profile keeps the developer's own keys and data out of the test.
     let profile = tempfile::tempdir().unwrap().keep();
     std::env::set_var("HOVER_DATA_DIR", &profile);
-    std::env::set_var("GOOGLE_API_KEY", "fixture-google-key-0000");
+    // Isolated profiles ignore inherited process-env keys by design; the
+    // fixture key arrives through an explicit env file instead.
+    let env_file = profile.join("fixture.env");
+    std::fs::write(&env_file, "GOOGLE_API_KEY=fixture-google-key-0000\n").unwrap();
+    std::env::set_var("HOVER_ENV_FILE", &env_file);
     SHARED.get_or_init(|| (lab, base)).clone()
 }
 

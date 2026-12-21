@@ -8,15 +8,15 @@ const protocols = {
 }
 const providerNames = { codex: 'ChatGPT', claude: 'Claude', gws: 'Google' }
 const descriptions = {
-  gemini: 'Google AI credits · Shares a key with Decision 2 and Gemini Live.',
+  gemini: 'Free Google AI Studio key (no card) · Shares a key with Decision 2 and free Gemini Live voice. Free-tier data may improve Google products.',
   carbon: 'Google AI credits · Shares a key with Decision 2 and Gemini Live.',
   codex: 'Uses your ChatGPT subscription through Codex CLI.',
   claude: 'Uses your selected account through Claude Code.',
   openai: 'Uses the Responses API with storage disabled.',
   anthropic: 'Uses the Messages API with your Anthropic key.',
-  kilo: 'Kilo Gateway — OpenAI-compatible endpoint; its key is tied to the saved API base.',
-  local: 'Use Ollama, LM Studio or another model server on this computer.',
-  compatible: 'This HTTPS endpoint receives your requests. Its key is tied to the saved API base.',
+  local: 'Free and offline: Ollama, LM Studio or another model server on this computer. Nothing leaves the machine.',
+  compatible: 'Free presets: NVIDIA direct (rate-limited trial, NVIDIA may log requests) and OpenRouter free models. This HTTPS endpoint receives your requests; its key is tied to the saved API base.',
+  kilo: 'Free models first, free vision models at the top of List models. The default free NVIDIA vision model is a trial endpoint and NVIDIA may log requests to it, so keep private screenshots away from it. Requests go to the Kilo gateway with your kilo_pat_ token.',
 }
 const accounts = ['codex', 'claude']
 const statusLabels = {
@@ -35,7 +35,7 @@ function endpoint(name) {
   return `<div id="${name === 'local' ? 'local' : 'remote'}-setup" class="server-setup" data-config="${name}" hidden>
     <div class="field-grid"><label>${local ? 'Loopback API address' : 'HTTPS API address'}<input id="${name}_url" spellcheck="false" autocomplete="off" maxlength="1024"></label>
     <label>Protocol${select(name + '_protocol', protocols, 'API protocol')}</label></div>
-    <div class="field-grid">${model(name, 'Enter a model ID')}<div class="server-actions">${local ? `<button type="button" class="quiet" data-preset="ollama">Ollama</button><button type="button" class="quiet" data-preset="studio">LM Studio</button>` : name === 'compatible' ? `<button type="button" class="quiet" data-preset="router">OpenRouter</button><button type="button" class="quiet" data-panel="keys" data-jump>API keys</button>` : `<button type="button" class="quiet" data-panel="keys" data-jump>API keys</button>`}</div></div>
+    <div class="field-grid">${model(name, 'Enter a model ID')}<div class="server-actions">${local ? `<button type="button" class="quiet" data-preset="ollama">Ollama</button><button type="button" class="quiet" data-preset="studio">LM Studio</button>` : `<button type="button" class="quiet" data-preset="router">OpenRouter</button><button type="button" class="quiet" data-preset="nvidia">NVIDIA</button><button type="button" class="quiet" data-panel="keys" data-jump>API keys</button>`}</div></div>
     ${sw(name + '_json', 'Request JSON mode', 'Turn off for servers that only accept plain prompts. Actions still require valid JSON.')}
   </div>`
 }
@@ -79,13 +79,13 @@ export const providerForm = () => `<div class="group planner-settings">
   <div class="planner-info"><p class="hint" id="planner-hint"></p><button class="quiet" type="button" data-panel="keys" data-jump id="planner-key">API keys ${icon('arrow-right')}</button></div>
   <div class="test-report" id="probe-result" role="status" hidden></div>
   <div class="planner-model">
-  ${endpoint('local') + endpoint('compatible') + endpoint('kilo')}
+  ${endpoint('local') + endpoint('compatible')}
   <div class="model-config" data-config="codex" hidden>
     <label>Codex model and speed${select('codex_preset', codexPresets, 'Codex model and speed')}</label>
     ${model('codex', 'CLI default')}
     <p class="hint" id="speed-hint" hidden>Fast and Ultrafast use more of your ChatGPT allowance. Availability depends on the signed-in account.</p>
   </div>
-  ${['claude', 'openai', 'anthropic'].map((name) => `<div class="model-config" data-config="${name}" hidden>${model(name, accounts.includes(name) ? 'CLI default' : 'Enter model ID')}</div>`).join('')}
+  ${['claude', 'openai', 'anthropic', 'kilo'].map((name) => `<div class="model-config" data-config="${name}" hidden>${model(name, accounts.includes(name) ? 'CLI default' : 'Enter model ID')}</div>`).join('')}
   <button type="button" data-action="models" class="quiet" hidden>${icon('list')} List models</button>
   </div>
   <div id="model-list" hidden><label>Available models${select('discovered-models', {}, 'Available models')}</label></div>
@@ -162,7 +162,7 @@ export function providerPanel({ current, send, notify, values, changed, probe, p
     const family = { openai: 'codex', anthropic: 'claude', carbon: 'gemini' }[chosen] || chosen
     $('#plan-symbol').innerHTML = accounts.includes(family)
       ? emblem(family)
-      : icon({ gemini: 'compass', local: 'monitor', compatible: 'plugs-connected', kilo: 'plugs-connected' }[family] || 'stack-simple')
+      : icon({ gemini: 'compass', local: 'monitor', compatible: 'plugs-connected', kilo: 'lightning' }[family] || 'stack-simple')
     $('.planner-settings').dataset.family = family
     for (const node of all('[data-config]')) node.hidden = node.dataset.config !== chosen
     const locked = $('#local_only').checked
@@ -178,16 +178,18 @@ export function providerPanel({ current, send, notify, values, changed, probe, p
       ? 'CLI account'
       : chosen === 'local'
         ? 'Loopback'
-        : chosen === 'compatible' || chosen === 'kilo'
+        : chosen === 'compatible'
           ? 'Custom endpoint'
-          : 'API billing'
+          : chosen === 'kilo'
+            ? 'Free models'
+            : 'API billing'
     $('#planner-key').hidden = !['gemini', 'carbon', 'openai', 'anthropic', 'kilo'].includes(chosen)
     const fast = chosen === 'codex' && $('#codex_preset').value !== 'standard'
     $('#codex_model').closest('label').hidden = fast
     $('#speed-hint').hidden = !fast
     $('[data-action="models"]').hidden =
       fast || !['local', 'compatible', 'openai', 'anthropic', 'codex', 'kilo'].includes(chosen)
-    for (const name of ['local', 'compatible', 'kilo'])
+    for (const name of ['local', 'compatible'])
       $('#' + name + '_json').closest('label').hidden = $('#' + name + '_protocol').value === 'messages'
     if (invalidate) {
       request++
@@ -313,14 +315,17 @@ export function providerPanel({ current, send, notify, values, changed, probe, p
       $('#scroll').scrollTop = 0
     }
     if (preset) {
-      const target = preset === 'router' ? 'compatible' : 'local'
+      const target = ['router', 'nvidia'].includes(preset) ? 'compatible' : 'local'
       const [url, protocol] = {
         ollama: ['http://127.0.0.1:11434', 'ollama'],
         studio: ['http://127.0.0.1:1234/v1', 'chat'],
         router: ['https://openrouter.ai/api/v1', 'chat'],
+        nvidia: ['https://integrate.api.nvidia.com/v1', 'chat'],
       }[preset]
       $('#' + target + '_url').value = url
       $('#' + target + '_protocol').value = protocol
+      if (preset === 'nvidia') $('#compatible_model').value = 'nvidia/nemotron-3.5-super-vl-120b-a12b'
+      if (preset === 'router') $('#compatible_model').value = 'openrouter/free'
       changed()
     }
   }

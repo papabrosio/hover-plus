@@ -459,7 +459,7 @@ function speechInFeed(event) {
     renderFeedDeferred()
   } else pushFeed({ kind, speech: true, session: event.id, ...line })
 }
-const desktopReady = () => desktopAccess(state.permissions).ready
+const desktopReady = () => desktopAccess(state.permissions, state.supports).ready
 const revealButton =
   '<button type="button" class="soft" data-action="reveal-app" title="Select the running copy in Finder">Show Hover</button>'
 function permissionButtons(steps) {
@@ -473,7 +473,7 @@ function permissionButtons(steps) {
 function renderAccess(errorText = '') {
   if (!state) return
   if (main) {
-    const access = desktopAccess(state.permissions)
+    const access = desktopAccess(state.permissions, state.supports)
     const prompt = accessPrompt({ ...state, prefs: { screen: true } }, '', true)
     $('#access-hint').textContent = prompt.hint
     $('#access-steps').innerHTML = access.ready
@@ -802,6 +802,7 @@ function renderSettings(data) {
       : 'No recorded calls'
     ui.workspace(!!p.workspace && !p.local_only)
     ui.config.render(state)
+    ui.status?.(state)
   } else if (!elapsed) {
     $('.latency span').textContent = decision ? 'Decision 2' : 'Model targeting'
   }

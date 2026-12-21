@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Hover",
+  "productName": "Hover+",
   "version": "0.8.10",
   "identifier": "app.reflexdesk.desktop",
   "build": { "frontendDist": "../dist", "beforeBuildCommand": "npm run build" },

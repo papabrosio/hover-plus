@@ -4,6 +4,13 @@ All notable changes to Hover are documented here.
 
 ## [Unreleased] - release hardening, 2026-12-19
 
+### Hover+ on Linux
+- Hover+ is a fork of Hover (promptadvisers/hover, MIT) targeting Kubuntu 26.04, KDE Plasma on Wayland, x86_64. Desktop control through the KDE Wayland portal plus AT-SPI is being added; a live test on a real Kubuntu machine is still owed, and Wayland takeover detection limits are documented in `docs/LINUX.md` instead of papered over.
+- Kilo is built in, free-first: default model choices are Kilo free models, and a paid model is only used when the user picks one. NVIDIA direct connects through the compatible endpoint settings, as in stock Hover.
+- Keys are wallet-optional: KDE Wallet is used when available and unlocked, never required. Without it, keys are held for the session only, and `~/.env` still works.
+- The `.deb` is the supported Linux package (no FUSE, no AppImage), built by `scripts/package-linux-deb.mjs` with a `--check` mode and a labelled fixture mode for packaging tests. The binary keeps its upstream name, `reflexdesk`; the package is `hover-plus`.
+- Text only is the recommended default on Linux. Gemini voice options remain with a Google AI Studio key, Fish Audio is paid and outside the free setup, and missing WebKitGTK audio shows an **Audio unavailable** state instead of hanging. Voice on Linux is not verified.
+
 ### Appearance
 - In Connections > Integrations, choose Light, Dark or Match system. Match system follows the OS by default.
 - The UI audit supports AUDIT_THEME=light or dark and measures Oklab text colours in sRGB.

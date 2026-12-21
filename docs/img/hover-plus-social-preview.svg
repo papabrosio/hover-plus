@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="Hover+ — Desktop control for Linux, free models built in. KDE Plasma Wayland, Kilo free-first. Fork of promptadvisers/hover (MIT).">
+  <rect width="1280" height="640" fill="#000000"/>
+  <text x="90" y="240" font-family="system-ui, sans-serif" font-size="120" font-weight="700" fill="#ffffff">Hover<tspan fill="#7ee787">+</tspan></text>
+  <text x="94" y="330" font-family="system-ui, sans-serif" font-size="44" fill="#e6edf3">Desktop control for Linux, free models built in.</text>
+  <text x="94" y="400" font-family="system-ui, sans-serif" font-size="32" fill="#9fb3c8">KDE Plasma Wayland · Kilo free-first · wallet-optional keys · .deb</text>
+  <text x="94" y="540" font-family="system-ui, sans-serif" font-size="26" fill="#7d8590">Fork of promptadvisers/hover (MIT) · Linux desktop control: new, awaiting wider live testing</text>
+</svg>

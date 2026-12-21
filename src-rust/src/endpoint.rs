@@ -1,10 +1,16 @@
 //! Pure request codecs for interchangeable model servers. A request has exactly one
 //! destination, message format and credential. Protocol failures are never retried.
-use crate::settings::{api_base, request, valid_model, Keys, Prefs, Protocol, Vessel};
+use crate::settings::{
+    api_base, request, valid_model, Keys, Prefs, Protocol, Vessel, KILO_BASE, KILO_DEFAULT_MODEL,
+};
 use anyhow::{bail, ensure, Context, Result};
 use reqwest::{Client, RequestBuilder};
 use serde_json::{json, Value};
-use std::{collections::BTreeSet, sync::LazyLock, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::LazyLock,
+    time::Duration,
+};
 
 static LOOPBACK: LazyLock<Client> = LazyLock::new(|| {
     Client::builder()
@@ -33,6 +39,9 @@ pub struct Target<'a> {
     key: Option<&'a str>,
     local: bool,
     json_mode: bool,
+    /// Kilo's directory is sorted free-vision first; other directories
+    /// keep their plain alphabetical order.
+    kilo: bool,
 }
 impl<'a> Target<'a> {
     pub fn new(p: &'a Prefs, k: &'a Keys) -> Result<Self> {
@@ -70,16 +79,13 @@ impl<'a> Target<'a> {
                     p.compatible_json,
                 )
             }
-            Vessel::Kilo => {
-                let base = api_base(&p.kilo_url, false, p.kilo_protocol)?;
-                (
-                    base,
-                    &p.kilo_model,
-                    p.kilo_protocol,
-                    Some(k.need("kilo")?),
-                    p.kilo_json,
-                )
-            }
+            Vessel::Kilo => (
+                KILO_BASE.into(),
+                &p.kilo_model,
+                Protocol::Chat,
+                Some(k.need("kilo")?),
+                true,
+            ),
             _ => bail!("This provider uses a native connection"),
         };
         Ok(Self {
@@ -89,6 +95,7 @@ impl<'a> Target<'a> {
             key,
             local: p.vessel == Vessel::Local,
             json_mode,
+            kilo: p.vessel == Vessel::Kilo,
         })
     }
     fn client<'b>(&self, http: &'b Client) -> &'b Client {
@@ -121,24 +128,23 @@ impl<'a> Target<'a> {
             .or_else(|| data["models"].as_array())
             .or_else(|| data.as_array())
             .context("This server has no model directory. Enter a model ID.")?;
-        let names: BTreeSet<_> = items
-            .iter()
-            .filter_map(|item| {
-                item["id"]
-                    .as_str()
-                    .or_else(|| item["name"].as_str())
-                    .or_else(|| item["model"].as_str())
-                    .or_else(|| item.as_str())
-            })
-            .filter(|s| valid_model(s) && !k.redactor.secret(s))
-            .take(2000)
-            .map(str::to_owned)
-            .collect();
+        let names = if self.kilo {
+            ranked_models(items, |s| k.redactor.secret(s), Some(KILO_DEFAULT_MODEL))
+        } else {
+            let names: BTreeSet<_> = items
+                .iter()
+                .filter_map(|item| model_id(item))
+                .filter(|s| valid_model(s) && !k.redactor.secret(s))
+                .take(2000)
+                .map(str::to_owned)
+                .collect();
+            names.into_iter().collect()
+        };
         ensure!(
             !names.is_empty(),
             "No models listed. Install a model or enter its ID."
         );
-        Ok(names.into_iter().collect())
+        Ok(names)
     }
     pub async fn generate(
         &self,
@@ -277,6 +283,89 @@ impl<'a> Target<'a> {
             }
         }
     }
+}
+fn model_id(item: &Value) -> Option<&str> {
+    item["id"]
+        .as_str()
+        .or_else(|| item["name"].as_str())
+        .or_else(|| item["model"].as_str())
+        .or_else(|| item.as_str())
+}
+fn zero_price(value: &Value) -> bool {
+    match value {
+        Value::Number(n) => n.as_f64() == Some(0.0),
+        Value::String(s) => s.trim().parse::<f64>() == Ok(0.0),
+        _ => false,
+    }
+}
+fn is_free(item: &Value, id: &str) -> bool {
+    if id.ends_with(":free") || item["is_free"] == true || item["free"] == true {
+        return true;
+    }
+    let pricing = &item["pricing"];
+    let fields = ["prompt", "completion", "input", "output", "request"];
+    let present: Vec<_> = fields.iter().filter(|f| !pricing[*f].is_null()).collect();
+    !present.is_empty() && present.iter().all(|f| zero_price(&pricing[*f]))
+}
+fn modality_list(value: &Value) -> bool {
+    value
+        .as_array()
+        .is_some_and(|list| list.iter().any(|v| v.as_str() == Some("image")))
+}
+fn is_vision(item: &Value, id: &str) -> bool {
+    // The curated default is a vision model even when the directory entry
+    // carries no modality metadata.
+    if id == KILO_DEFAULT_MODEL {
+        return true;
+    }
+    let architecture = &item["architecture"];
+    modality_list(&architecture["input_modalities"])
+        || modality_list(&item["input_modalities"])
+        || modality_list(&item["modalities"])
+        || architecture["modality"].as_str().is_some_and(|m| {
+            m.split("->")
+                .next()
+                .is_some_and(|input| input.contains("image"))
+        })
+        || item["capabilities"]["vision"] == true
+        || item["capabilities"]["image"] == true
+        || item["supports_vision"] == true
+        || item["vision"] == true
+}
+/// Rank a Kilo/OpenRouter-style model directory: free vision models first,
+/// then free, then vision, then the rest, alphabetical inside each band.
+/// Colon `:free` IDs are valid model IDs. `ensure_present` (the curated
+/// free-vision default) is merged in even if the directory omits it or
+/// describes it sparsely, so the default is always choosable.
+pub fn ranked_models(
+    items: &[Value],
+    is_secret: impl Fn(&str) -> bool,
+    ensure_present: Option<&str>,
+) -> Vec<String> {
+    let mut best: BTreeMap<String, u8> = BTreeMap::new();
+    let mut consider = |id: &str, rank: u8| {
+        if valid_model(id) && !is_secret(id) {
+            let slot = best.entry(id.to_owned()).or_insert(rank);
+            *slot = (*slot).min(rank);
+        }
+    };
+    for item in items.iter().take(2000) {
+        if let Some(id) = model_id(item) {
+            let rank = match (is_free(item, id), is_vision(item, id)) {
+                (true, true) => 0,
+                (true, false) => 1,
+                (false, true) => 2,
+                (false, false) => 3,
+            };
+            consider(id, rank);
+        }
+    }
+    if let Some(id) = ensure_present {
+        consider(id, 0);
+    }
+    let mut names: Vec<_> = best.into_iter().collect();
+    names.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    names.into_iter().map(|(id, _)| id).collect()
 }
 fn text_parts(data: &Value, kind: &str) -> Result<String> {
     let items = data.as_array().context("Missing text content")?;
@@ -489,6 +578,67 @@ mod tests {
         }
     }
     #[test]
+    fn kilo_directory_ranks_free_vision_first_and_keeps_colon_ids() {
+        let items = vec![
+            json!({"id":"paid/text","pricing":{"prompt":"0.001","completion":"0.002"},"architecture":{"input_modalities":["text"]}}),
+            json!({"id":"paid/vision","pricing":{"prompt":"0.001","completion":"0.002"},"architecture":{"input_modalities":["text","image"]}}),
+            json!({"id":"free/text:free","architecture":{"input_modalities":["text"]}}),
+            json!({"id":"zero/vision","pricing":{"prompt":"0","completion":"0"},"architecture":{"modality":"text+image->text"}}),
+            json!({"id":"meta/free-vision","pricing":{"input":0,"output":0},"modalities":["text","image"]}),
+            json!({"id":"sparse/free-vision:free"}),
+            json!({"id":"paid/text"}),
+            json!({"id":"bad id with spaces"}),
+            json!({"id":"secret/model:free"}),
+        ];
+        let ranked = ranked_models(
+            &items,
+            |id| id.starts_with("secret/"),
+            Some(KILO_DEFAULT_MODEL),
+        );
+        assert_eq!(
+            ranked,
+            [
+                // Free vision first, alphabetical; the curated default is
+                // merged in even though the directory omitted it.
+                "meta/free-vision",
+                KILO_DEFAULT_MODEL,
+                "zero/vision",
+                // Then free (sparse metadata: :free suffix alone).
+                "free/text:free",
+                "sparse/free-vision:free",
+                // Then paid vision, then the rest. Duplicates collapse.
+                "paid/vision",
+                "paid/text",
+            ]
+        );
+        // Without the merge, an empty directory stays empty.
+        assert!(ranked_models(&[], |_| false, None).is_empty());
+        assert_eq!(
+            ranked_models(&[], |_| false, Some(KILO_DEFAULT_MODEL)),
+            [KILO_DEFAULT_MODEL]
+        );
+    }
+    #[test]
+    fn kilo_target_uses_gateway_chat_and_kilo_key() {
+        let prefs = Prefs {
+            vessel: Vessel::Kilo,
+            ..Default::default()
+        };
+        // No key: a clear connect message, not a silent unauthenticated call.
+        assert!(Target::new(&prefs, &Keys::default()).is_err());
+        let keys = Keys::fixture(&[("kilo", "kilo_pat_fixture123")]);
+        let target = Target::new(&prefs, &keys).unwrap();
+        assert_eq!(target.base, KILO_BASE);
+        assert_eq!(target.protocol, Protocol::Chat);
+        assert_eq!(target.model, KILO_DEFAULT_MODEL);
+        assert!(target.kilo && !target.local);
+        let (path, body) = target.encode("hi", Some("fixture_image"), true);
+        assert_eq!(path, "chat/completions");
+        assert_eq!(body["model"], KILO_DEFAULT_MODEL);
+        assert_eq!(body["response_format"]["type"], "json_object");
+        assert!(body.to_string().contains("fixture_image"));
+    }
+    #[test]
     fn wire_credentials_are_exclusive_and_never_become_url_parameters() {
         let client = crate::settings::http();
         for protocol in WIRES {
@@ -499,6 +649,7 @@ mod tests {
                 protocol,
                 local: false,
                 json_mode: false,
+                kilo: false,
             };
             let req = target.authorize(client.get(&target.base)).build().unwrap();
             assert!(req.url().query().is_none());

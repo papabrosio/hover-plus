@@ -47,6 +47,12 @@ tempfile = "3"
 async-trait = "0.1"
 subtle = "2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# AT-SPI2 + xdg-desktop-portal over D-Bus (blocking API only).
+zbus = "5"
+# Screenshot portal returns PNG; decode it to crop/re-encode as JPEG.
+image = { version = "0.25", default-features = false, features = ["png"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 

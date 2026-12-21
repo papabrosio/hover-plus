@@ -818,6 +818,15 @@ impl Permissions {
         if !supports.desktop_control {
             return "Desktop control is not available on this operating system yet. Chat, research, Studio, memory and voice still work.";
         }
+        if supports.platform == "linux" {
+            return if !self.accessibility {
+                "Hover cannot read other windows yet: turn on accessibility (KDE: System Settings \u{2192} Accessibility; Qt apps may need QT_ACCESSIBILITY=1), then log in again."
+            } else if !self.monitor_allowed {
+                "Hover cannot send clicks or keys yet: install xdg-desktop-portal and xdg-desktop-portal-kde, then log in again."
+            } else {
+                "Approve the KDE dialog that asks to share your screen and allow remote control, then try again. Wayland cannot pause Hover when you move the mouse; stop it with the stop button or KDE's sharing indicator."
+            };
+        }
         if supports.platform == "windows" {
             return if !self.monitor {
                 "The input monitor that pauses Hover when you move the mouse or type is not running. Restart Hover."

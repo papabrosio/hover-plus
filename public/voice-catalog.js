@@ -1,5 +1,66 @@
 import { previews } from './voice-preview.js'
 import { $, icon, safe, select, option, button } from './layout.js'
+
+// Free/paid clarity for every voice service. IDs are the saved pref
+// values and must not change. Text only is the recommended default:
+// microphone off, no session, nothing billed. Gemini options run on a
+// free Google AI key with tight free-tier limits (Google can change
+// them). Fish Audio is PAID, billed to the user's Fish account, and is
+// never a default.
+export const voiceOptions = {
+  text: {
+    id: 'text',
+    label: 'Text only',
+    cost: 'free',
+    recommended: true,
+    note: 'Recommended default. Microphone off, no voice session, nothing billed.',
+  },
+  gemini: {
+    id: 'gemini',
+    label: 'Gemini Live 1',
+    cost: 'free',
+    note: 'Free tier with a Google AI key: half-duplex (talk, then listen), roughly 20 requests a day. When the limit is hit, fall back to text.',
+  },
+  duplex: {
+    id: 'duplex',
+    label: 'Gemini Live Duplex 1',
+    cost: 'free',
+    note: 'Free tier with a Google AI key: full-duplex (talk over replies), but very tight limits, roughly 5 requests a day and 1 session at a time.',
+  },
+  gemini4: {
+    id: 'gemini4',
+    label: 'Gemini 4 Live',
+    cost: 'free',
+    note: 'Free tier with a Google AI key: half-duplex classic Live voice. Press Space to interrupt a reply.',
+  },
+  fish: {
+    id: 'fish',
+    label: 'Fish Audio · Live 3',
+    cost: 'paid',
+    note: 'PAID. Calls use your Fish Audio account balance. Not free, never the default.',
+  },
+  fish_realtime: {
+    id: 'fish_realtime',
+    label: 'Fish Audio · Realtime',
+    cost: 'paid',
+    note: 'PAID. Connected time is billed even on mute. Not free, never the default.',
+  },
+}
+export const voiceCostLabel = (id) => {
+  const opt = voiceOptions[id]
+  if (!opt) return ''
+  return opt.cost === 'paid' ? opt.label + ' (paid)' : opt.label + ' (free)'
+}
+// Audio unavailable is a clear state, never a hang: say what is wrong,
+// that text keeps working, and what to try.
+export const AUDIO_UNAVAILABLE_TEXT =
+  'Audio is unavailable in this window: the microphone or the browser audio features voice needs (WebRTC / AudioWorklet) did not start. ' +
+  'This is not a billing or key problem, and no call is running. Text only keeps working fully. ' +
+  'Check the microphone in system settings (KDE: System Settings → Sound), then reopen Hover and try again.'
+export const audioUnavailableText = (id) =>
+  id && voiceOptions[id] && id !== 'text'
+    ? voiceOptions[id].label + ' cannot start. ' + AUDIO_UNAVAILABLE_TEXT
+    : AUDIO_UNAVAILABLE_TEXT
 export const compactVoices =
   'Aoede Kore Puck Charon Fenrir Zephyr Leda Orus Autonoe Callirrhoe Despina Erinome Gacrux Iapetus Laomedeia Achernar Algenib Algieba Alnilam Enceladus Pulcherrima Rasalgethi Sadachbia Sadaltager Schedar Sulafat Umbriel Vindemiatrix Zubenelgenubi Achird'.split(
     ' ',
@@ -25,6 +86,7 @@ export const geminiSettings = () => `<div id="gemini-audio" hidden>
     <label>Language and region${select('gemini_locale', { '': 'Model default', ...languageOptions(locales) }, 'Language and region')}</label>
   </div>
   <label id="duplex-preset" hidden>Duplex voice${select('duplex_voice', names(['Fola', ...compactVoices]), 'Duplex voice')}</label>
+  <p class="hint" id="voice-free-note">Gemini voice is free with a Google AI key, within tight free-tier limits (Duplex about 5 requests/day, Live 1 about 20/day). Text only is the recommended default and costs nothing. Fish Audio is paid.</p>
   <div class="voice-guidance">
     <p class="hint" id="gemini-mode"></p>
     <button class="soft" type="button" data-action="browse-voices">${icon('waveform')} Browse voices</button>
@@ -33,7 +95,7 @@ export const geminiSettings = () => `<div id="gemini-audio" hidden>
 </div>`
 export const catalogDialog = () => `<dialog id="voice-library" aria-labelledby="library-title">
   <header class="panel-head"><h2 id="library-title">Gemini voices</h2>${button('close-library', 'x', 'Close voice library')}</header>
-  <p class="hint">Play a greeting or select a voice and language. Previews use your Google API credits.</p>
+  <p class="hint">Play a greeting or select a voice and language. Previews use your Google AI key and count toward its free-tier limits.</p>
   <div class="library-actions"><label>${icon('magnifying-glass')}<input type="search" id="voice-search" aria-label="Search voices" autocomplete="off" placeholder="Search by voice, tone or accent"></label>
     ${select('voice-filter', { '': 'All languages' }, 'Filter voices by language')}</div>
   <div id="voice-matches" role="status"></div>
